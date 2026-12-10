@@ -8,6 +8,7 @@
 import { useRef } from 'react';
 import { DataTable } from '@/components/Pager';
 import { ExpandableFeed } from '@/components/FeedList';
+import { TrustHint } from '@/components/TrustHint';
 import { MarkdownBody } from '@/components/MarkdownPreview';
 import { Badge, FeedRow } from '@/components/Tile';
 import { StatusId } from '@/components/StatusId';
@@ -125,7 +126,7 @@ function NotesBoard({ notes, totalCount }: { notes: LiveNote[]; totalCount: numb
 
 function WorkerModeCell({ worker }: { worker: WorkerRow }) {
   if (worker.trusted) return <>{worker.only_own ? '可信 · 仅本人' : '可信 · 共享'}</>;
-  return <>私密 · 升级请联系管理员</>;
+  return <TrustHint />;
 }
 
 export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {

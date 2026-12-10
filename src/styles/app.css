@@ -56,6 +56,53 @@ main {
   white-space: nowrap;
 }
 
+/* “待验 · 自用”：点下划线出气泡（气泡位置由 TrustHint 用 fixed 计算）。 */
+.trust-hint {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline dashed var(--accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.trust-hint:hover,
+.trust-hint:focus-visible {
+  color: var(--link-hover);
+  text-decoration-color: var(--link-hover);
+}
+.trust-tooltip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 240px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #1f2a28;
+  color: #f7f3e8;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: center;
+  transform: translateX(-50%);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
+}
+.trust-tooltip::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+@media (forced-colors: active) {
+  .trust-hint {
+    text-decoration: underline;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * 最近成果：与「任务进度」相同的 Metro Hub 折叠标题
  *

@@ -13,6 +13,7 @@ import { useUI } from '@/core/ui';
 import { usePager, Pager, DataTable, slicePage } from '@/components/Pager';
 import { TableScroll } from '@/components/TableScroll';
 import { StatusId } from '@/components/StatusId';
+import { TrustHint } from '@/components/TrustHint';
 import { Badge, useCopy } from '@/components/Tile';
 import { LeanBlock } from '@/components/LeanBlock';
 import { MarkdownBody, MarkdownEditor } from '@/components/MarkdownPreview';
@@ -757,13 +758,13 @@ export function PoolPanel({ pool }: { pool: VerifierPool | null }) {
                   <td>{worker.jobs_failed}</td>
                   <td>{runs ? Math.round(worker.total_compile_ms / runs) : '—'}</td>
                   <td>
-                    <Badge>
-                      {worker.trusted
-                        ? worker.capabilities?.only_own
-                          ? '可信 · 仅本人'
-                          : '可信 · 共享'
-                        : '私密 · 升级请联系管理员'}
-                    </Badge>
+                    {worker.trusted ? (
+                      <Badge>
+                        {worker.capabilities?.only_own ? '可信 · 仅本人' : '可信 · 共享'}
+                      </Badge>
+                    ) : (
+                      <TrustHint />
+                    )}
                   </td>
                 </tr>
               );
