@@ -24,6 +24,39 @@ main {
 }
 
 /* ---------------------------------------------------------------------------
+ * 在线/离线内联到实体 ID（替代单独的“状态”列）
+ *
+ * 双编码：online = 绿色 + 下划线，offline = 红色、无下划线。下划线给红绿色盲
+ * 用户提供颜色之外的第二条线索；title / aria-label 另给文本状态。
+ * 颜色变量写死为保证奶油色背景上的对比度（WCAG AA）。
+ * ------------------------------------------------------------------------- */
+.status-id {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.status-id.is-online {
+  color: #16724a;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+.status-id.is-offline {
+  color: #b3261e;
+}
+@media (forced-colors: active) {
+  .status-id.is-online {
+    text-decoration: underline;
+  }
+}
+
+/* 统计表：单元格单行显示，横向滚动交给 TableScroll 的滑轨。 */
+.table-nowrap th,
+.table-nowrap td {
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
  * 最近成果：与「任务进度」相同的 Metro Hub 折叠标题
  *
  * The promoted h2-scale summary lives in dashboard.css under the
