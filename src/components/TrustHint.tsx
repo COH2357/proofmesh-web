@@ -23,7 +23,20 @@ export function TrustHint() {
   const [position, setPosition] = useState<TooltipPosition | null>(null);
   const [placement, setPlacement] = useState<Placement>('below');
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const bubbleRef = useRef<HTMLSpanElement>(null);
   const bubbleId = `trust-hint-${useId().replace(/:/g, '')}`;
+
+  const placeFor = (rect: DOMRect): { left: number; top: number; placement: Placement } => {
+    const half = Math.min(TOOLTIP_MAX_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2) / 2;
+    const left = Math.min(
+      window.innerWidth - half - VIEWPORT_MARGIN,
+      Math.max(half + VIEWPORT_MARGIN, rect.left + rect.width / 2),
+    );
+    const above =
+      rect.bottom + TOOLTIP_ESTIMATED_HEIGHT > window.innerHeight &&
+      rect.top > TOOLTIP_ESTIMATED_HEIGHT;
+    return { left, top: above ? rect.top - 10 : rect.bottom + 10, placement: above ? 'above' : 'below' };
+  };
 
   const toggle = () => {
     if (open) {
@@ -32,25 +45,29 @@ export function TrustHint() {
     }
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const half = Math.min(TOOLTIP_MAX_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2) / 2;
-    const left = Math.min(
-      window.innerWidth - half - VIEWPORT_MARGIN,
-      Math.max(half + VIEWPORT_MARGIN, rect.left + rect.width / 2),
-    );
-    // 气泡默认在下方；下方空间不足且上方够放时翻到上方，避免在手机底部被裁掉。
-    const above = rect.bottom + TOOLTIP_ESTIMATED_HEIGHT > window.innerHeight && rect.top > TOOLTIP_ESTIMATED_HEIGHT;
-    setPlacement(above ? 'above' : 'below');
-    setPosition({ left, top: above ? rect.top - 10 : rect.bottom + 10 });
+    const next = placeFor(rect);
+    setPlacement(next.placement);
+    setPosition({ left: next.left, top: next.top });
     setOpen(true);
   };
 
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
+    const reposition = () => {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) {
+        close();
+        return;
+      }
+      const next = placeFor(rect);
+      setPlacement(next.placement);
+      setPosition({ left: next.left, top: next.top });
+    };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (buttonRef.current?.contains(target)) return;
-      if (document.getElementById(bubbleId)?.contains(target)) return;
+      if (bubbleRef.current?.contains(target)) return;
       close();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -58,13 +75,16 @@ export function TrustHint() {
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', close);
+    document.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', close);
+      document.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('resize', reposition);
     };
-  }, [open, bubbleId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   return (
     <>
@@ -81,6 +101,7 @@ export function TrustHint() {
       {open && position && typeof document !== 'undefined'
         ? createPortal(
             <span
+              ref={bubbleRef}
               id={bubbleId}
               role="tooltip"
               className="trust-tooltip"

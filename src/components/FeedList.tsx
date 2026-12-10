@@ -40,6 +40,7 @@ export function ExpandableFeed<T>({
           type="button"
           className="section-link feed-more"
           aria-expanded={expanded}
+          aria-controls={id}
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? '收起' : '展开更多'}

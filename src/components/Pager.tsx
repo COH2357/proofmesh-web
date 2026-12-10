@@ -72,6 +72,7 @@ export interface PagerProps extends PagerOptions {
 
 export function Pager({ total, page, pageSize, totalPages, visible, onPage, onSize, sizes = [15, 30, 50] }: PagerProps) {
   if (!visible) return null;
+  const fallbackSize = sizes.find((size): size is number => typeof size === 'number') ?? 15;
   return (
     <nav className="pager" aria-label="列表分页">
       <span className="pager-info">
@@ -97,7 +98,8 @@ export function Pager({ total, page, pageSize, totalPages, visible, onPage, onSi
             value={String(pageSize)}
             onChange={(event) => {
               const value = event.target.value;
-              onSize(value === 'all' ? 'all' : Number(value) || 15);
+              const parsed = Number(value);
+              onSize(value === 'all' ? 'all' : Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackSize);
             }}
           >
             {sizes.map((size) => (
@@ -121,8 +123,8 @@ export interface DataTableProps {
   columns: string[];
   rows: ReactNode[][];
   empty?: ReactNode;
-  pageSize?: number;
-  sizes?: number[];
+  pageSize?: PageSize;
+  sizes?: PageSize[];
   /** Changing this resets to page 1 (search / filter changes). */
   resetKey?: unknown;
   /** Keep every cell on one line (tables scroll horizontally instead). */

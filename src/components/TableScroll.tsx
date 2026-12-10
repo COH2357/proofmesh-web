@@ -1,10 +1,9 @@
 /* 横向滚动容器 + PR #195 式滑轨（React 版）。
  *
- * The Engine's wireScrollRail() injected `.scroll-rail` + `.scroll-hint` after every
- * overflowing `.table-wrap`. The React port renders those nodes declaratively and
- * keeps the same behaviour: rail only appears when the table actually overflows,
- * thumb drag / track click / keyboard arrows, aria-controls, and cleanup on unmount.
- * The styles already live in dashboard.css, so this component adds no new visuals.
+ * The Engine's wireScrollRail() injected a `.scroll-rail` after every overflowing
+ * `.table-wrap`. The React port renders it declaratively and keeps the behaviour:
+ * rail only appears when the table actually overflows, thumb drag / track click /
+ * keyboard arrows, aria-controls, and cleanup on unmount.
  */
 
 import {
@@ -29,8 +28,6 @@ export interface TableScrollProps {
   className?: string;
   /** Keep every cell on a single line (the table scrolls horizontally instead). */
   nowrap?: boolean;
-  /** Table class, when the caller renders a plain <table> child. */
-  tableClassName?: string;
   children: ReactNode;
 }
 
@@ -44,7 +41,7 @@ interface RailState {
 
 const INITIAL: RailState = { overflow: false, thumbWidth: 0, thumbLeft: 0, scrollLeft: 0, max: 0 };
 
-export function TableScroll({ id, className, nowrap, tableClassName, children }: TableScrollProps) {
+export function TableScroll({ id, className, nowrap, children }: TableScrollProps) {
   const generated = useId().replace(/:/g, '');
   const wrapId = id || `table-scroll-${generated}`;
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -85,10 +82,22 @@ export function TableScroll({ id, className, nowrap, tableClassName, children }:
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => sync());
     observer?.observe(wrap);
     if (wrap.firstElementChild) observer?.observe(wrap.firstElementChild);
+    // 表格从空状态切到 <table>、或表头/列变化时，重新观察新的第一个子节点。
+    const childObserver =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver(() => {
+            observer?.disconnect();
+            observer?.observe(wrap);
+            if (wrap.firstElementChild) observer?.observe(wrap.firstElementChild);
+            sync();
+          });
+    childObserver?.observe(wrap, { childList: true });
     window.addEventListener('resize', sync);
     return () => {
       wrap.removeEventListener('scroll', sync);
       observer?.disconnect();
+      childObserver?.disconnect();
       window.removeEventListener('resize', sync);
     };
   }, [sync]);
@@ -160,7 +169,7 @@ export function TableScroll({ id, className, nowrap, tableClassName, children }:
       <div
         ref={wrapRef}
         id={wrapId}
-        className={`table-wrap${nowrap ? ' table-nowrap' : ''}${className ? ` ${className}` : ''}`}
+        className={`table-wrap${nowrap ? ' table-nowrap' : ''}${rail.overflow ? ' rail-active' : ''}${className ? ` ${className}` : ''}`}
       >
         {children}
       </div>

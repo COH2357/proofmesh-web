@@ -1,7 +1,7 @@
 /* 任务进度 — the task card grid with search, filters and client pagination. */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Pager, usePager, type PageSize } from '@/components/Pager';
+import { Pager, usePager, slicePage, type PageSize } from '@/components/Pager';
 import { SolvabilityDetail, solvabilityTitle } from '@/components/Solvability';
 import { taskHash, navigateHash } from '@/core/router';
 import type { TaskCardRow } from './types';
@@ -60,10 +60,7 @@ export function TaskProgress({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, needsReplanOnly, readyTasksOnly]);
 
-  const page =
-    pager.pageSize === 'all'
-      ? visible.slice(pager.start)
-      : visible.slice(pager.start, pager.start + pager.pageSize);
+  const page = slicePage(visible, pager);
 
   const emptyText = search.trim()
     ? '暂无匹配筛选关键词的任务'
