@@ -36,21 +36,24 @@ main {
   gap: 6px;
   min-width: 0;
   margin: 0;
+  padding: 0;
 }
 .token-metric {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  column-gap: 12px;
+  column-gap: 8px;
 }
 .token-metric dt {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
   font-size: 0.78rem;
   opacity: 0.92;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .token-metric dt::before {
   content: "";
@@ -89,6 +92,18 @@ main {
   }
   .token-metrics {
     gap: 4px;
+  }
+}
+@media (max-width: 400px) {
+  .token-metric {
+    column-gap: 6px;
+  }
+  .token-metric dt {
+    gap: 5px;
+    font-size: 0.72rem;
+  }
+  .token-metric dd {
+    font-size: 0.8rem;
   }
 }
 
