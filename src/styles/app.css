@@ -94,11 +94,13 @@ button.section-link.feed-more {
 }
 
 /* 动态磁贴：数据属性驱动动画（原生 checkbox 的 checked 会提前翻转，无法做滑回）。 */
-#live-board[data-tile-motion='on'] #kpis .tile:not(:focus-visible) .tile-track:has(.tile-peek:not(:empty)) {
-  animation: tile-peek 16s var(--content-slide-easing) var(--peek-delay, 2s) infinite;
-}
-#workspace[data-tile-motion='on'] #counts .state-tile .tile-track:has(.tile-peek:not(:empty)) {
-  animation: tile-peek 18s var(--content-slide-easing) var(--peek-delay, 1.5s) infinite;
+@media (prefers-reduced-motion: no-preference) {
+  #live-board[data-tile-motion='on'] #kpis .tile:not(:focus-visible) .tile-track:has(.tile-peek:not(:empty)) {
+    animation: tile-peek 16s var(--content-slide-easing) var(--peek-delay, 2s) infinite;
+  }
+  #workspace[data-tile-motion='on'] #counts .state-tile .tile-track:has(.tile-peek:not(:empty)) {
+    animation: tile-peek 18s var(--content-slide-easing) var(--peek-delay, 1.5s) infinite;
+  }
 }
 .tile-motion-switch {
   position: relative;
@@ -144,36 +146,35 @@ button.section-link.feed-more {
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  #live-board #kpis .tile,
+  #live-board #kpis article,
   #workspace #counts .state-tile:not(:disabled) {
     transition:
       transform 180ms var(--content-slide-easing),
       box-shadow 180ms ease,
       background-color 110ms ease;
-    will-change: transform;
   }
-  #live-board[data-tile-motion='on'] #kpis .tile:hover,
+  /* KPI 的底色/overflow 在 <article> 上，必须移动 article，否则内层 .tile 的
+     放大与外投影会被 article 的 overflow:hidden 裁掉。 */
+  #live-board[data-tile-motion='on'] #kpis article:hover,
   #workspace[data-tile-motion='on'] #counts .state-tile:not(:disabled):hover {
     transform: translateY(-4px) scale(1.02);
     z-index: 2;
+    will-change: transform;
     box-shadow:
       0 14px 30px rgb(0 0 0 / 18%),
       0 2px 6px rgb(0 0 0 / 10%);
   }
 }
 
-/* 管理访问深色卡片里的次要按钮/空徽章主题适配。 */
-#auth #forget-token {
+/* 管理访问深色卡片里的次要按钮适配（只作用于 #admin-signin）。 */
+#admin-signin #auth #forget-token {
   color: inherit;
   border-color: color-mix(in srgb, currentColor 42%, transparent);
 }
-#auth #forget-token:not(:disabled):hover {
+#admin-signin #auth #forget-token:not(:disabled):hover {
   background: color-mix(in srgb, currentColor 14%, transparent);
   border-color: currentColor;
   color: inherit;
-}
-#identity .badge:empty {
-  display: none;
 }
 
 /* 成员 ID 输入框下的灰色格式提示（1–32 ASCII，与后端一致）。 */

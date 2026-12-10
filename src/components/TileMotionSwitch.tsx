@@ -8,7 +8,7 @@
  *
  * 不用原生 checkbox：它的 checked 会被浏览器提前翻转，CSS 动画瞬间被移除，无法做
  * 回默认面的动画。这里用 button[role=switch] 驱动 board 的 data-tile-motion，
- * 关闭时先抓取 track 的 transform，用 inline transition 滑回默认面，再关状态。
+ * 关闭时先把 peek 动画倒回 0，再关状态。
  */
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
@@ -26,6 +26,7 @@ export interface TileMotionSwitchProps {
 export function TileMotionSwitch({ id, label, scopeRef, trackSelector }: TileMotionSwitchProps) {
   const { enabled, setEnabled } = useTileMotion();
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
   const timer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -35,8 +36,13 @@ export function TileMotionSwitch({ id, label, scopeRef, trackSelector }: TileMot
   useEffect(
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
+      // 切页/卸载时关闭意图不能丢：pending 中也要落盘为 off。
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        setEnabled(false);
+      }
     },
-    [],
+    [setEnabled],
   );
 
   const toggle = () => {
@@ -51,15 +57,17 @@ export function TileMotionSwitch({ id, label, scopeRef, trackSelector }: TileMot
       setEnabled(false);
       return;
     }
+    pendingRef.current = true;
     setPending(true);
     timer.current = window.setTimeout(() => {
+      pendingRef.current = false;
       setPending(false);
       setEnabled(false);
     }, duration + 30);
   };
 
   return (
-    <span className="tile-motion">
+    <label htmlFor={id} className="tile-motion">
       <button
         type="button"
         id={id}
@@ -71,6 +79,6 @@ export function TileMotionSwitch({ id, label, scopeRef, trackSelector }: TileMot
         onClick={toggle}
       />
       {label}
-    </span>
+    </label>
   );
 }

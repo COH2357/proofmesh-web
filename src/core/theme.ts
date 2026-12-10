@@ -114,6 +114,6 @@ export function settleCapturedTracks(captured: CapturedTileTrack[]): number {
       track.style.removeProperty('transform');
       track.style.removeProperty('transition');
     }
-  }, 440);
+  }, 500);
   return 420;
 }
