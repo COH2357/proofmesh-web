@@ -344,22 +344,28 @@ export function LiveView({ sub }: { sub: string }) {
                   aria-hidden="true"
                   style={{ backgroundImage: tokens ? pieBackground([tokens.self_reported_input, tokens.self_reported_output]) : 'none' }}
                 />
-                <div className="chart-legend token-legend">
-                  <small>
-                    会话输入 <b id="input-tokens">{tokens ? formatCompactTokens(tokens.self_reported_input) : '—'}</b>
-                  </small>
-                  <small>
-                    会话输出 <b id="output-tokens">{tokens ? formatCompactTokens(tokens.self_reported_output) : '—'}</b>
-                  </small>
-                </div>
-                <div className="chart-legend token-legend">
-                  <small>
-                    探索 <b id="exploration-tokens">{tokens ? formatCompactTokens(tokens.self_reported_exploration) : '0'}</b>
-                  </small>
-                  <small>
-                    总自报 <b id="reported-tokens-total">{tokens ? formatCompactTokens(tokens.self_reported_total) : '0'}</b>
-                  </small>
-                </div>
+                <dl className="token-metrics">
+                  <div className="token-metric">
+                    <dt>会话输入</dt>
+                    <dd id="input-tokens">{tokens ? formatCompactTokens(tokens.self_reported_input) : '—'}</dd>
+                  </div>
+                  <div className="token-metric">
+                    <dt>会话输出</dt>
+                    <dd id="output-tokens">{tokens ? formatCompactTokens(tokens.self_reported_output) : '—'}</dd>
+                  </div>
+                  <div className="token-metric">
+                    <dt>探索</dt>
+                    <dd id="exploration-tokens">
+                      {tokens ? formatCompactTokens(tokens.self_reported_exploration) : '0'}
+                    </dd>
+                  </div>
+                  <div className="token-metric">
+                    <dt>总自报</dt>
+                    <dd id="reported-tokens-total">
+                      {tokens ? formatCompactTokens(tokens.self_reported_total) : '0'}
+                    </dd>
+                  </div>
+                </dl>
                 <small className="token-scope">输入/输出只拆分会话申报；总自报量包含探索事件用量</small>
               </div>
             </Tile>
