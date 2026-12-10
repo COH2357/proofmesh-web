@@ -37,9 +37,11 @@ main {
 }
 .status-id.is-online {
   color: #16724a;
-  text-decoration: underline;
+  /* 虚线 + 4px 偏移，避免和 ID 里的下划线/字母下沿糊在一起。 */
+  text-decoration: underline dashed;
   text-decoration-thickness: 1.5px;
-  text-underline-offset: 2px;
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: none;
 }
 .status-id.is-offline {
   color: #b3261e;
@@ -54,6 +56,11 @@ main {
 .table-nowrap th,
 .table-nowrap td {
   white-space: nowrap;
+}
+
+/* PR #195 的滑轨原为 10px；统一收到 8px（触摸设备同理）。 */
+.scroll-rail {
+  height: 8px;
 }
 
 /* “待验 · 自用”：点下划线出气泡（气泡位置由 TrustHint 用 fixed 计算）。 */
@@ -117,7 +124,7 @@ main {
     margin: -6px;
   }
   .scroll-rail {
-    height: 16px;
+    height: 8px;
     margin-top: 6px;
   }
 }
