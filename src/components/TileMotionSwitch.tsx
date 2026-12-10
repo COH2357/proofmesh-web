@@ -8,7 +8,7 @@
  *
  * 不用原生 checkbox：它的 checked 会被浏览器提前翻转，CSS 动画瞬间被移除，无法做
  * 回默认面的动画。这里用 button[role=switch] 驱动 board 的 data-tile-motion，
- * 关闭时先把 peek 动画倒回 0，再关状态。
+ * 关闭时先抓取 track 的 transform，用 inline transition 滑回默认面，再关状态。
  */
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
