@@ -64,7 +64,7 @@ describe('ApiClient', () => {
     await api.get('/api/health');
     const [, thirdInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
     expect((thirdInit.headers as Record<string, string>)['If-None-Match']).toBeUndefined();
-    expect(onUnauthorized).toHaveBeenCalled();
+    expect(onUnauthorized).toHaveBeenCalledWith(401);
   });
 
   it('posts JSON without a timeout (verification can take minutes)', async () => {

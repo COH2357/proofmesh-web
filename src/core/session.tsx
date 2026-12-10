@@ -19,7 +19,7 @@ import {
 } from 'react';
 import { ApiClient, errorMessage } from '@/api/client';
 import { paths, reads } from '@/api/endpoints';
-import { TOKEN_LIFETIME_MS, apiBase, tokenStorageKey, type ModelCatalog } from '@/api/config';
+import { TOKEN_LIFETIME_MS, tokenStorageKey, type ModelCatalog } from '@/api/config';
 import type { BootstrapResponse, HostHealth } from '@/api/types';
 import { POLL_INTERVAL_MS } from '@/api/config';
 import { useQuery } from './hooks';
@@ -33,6 +33,8 @@ export interface SessionValue {
   token: string;
   hasToken: boolean;
   connected: boolean;
+  /** A 401 proved the stored credential invalid; polling is stopped. */
+  authRejected: boolean;
   authEpoch: number;
   client: ApiClient;
   health: HostHealth | null;
@@ -132,35 +134,25 @@ export async function resolveBootstrap(client: ApiClient): Promise<BootstrapResp
     const data = await reads.bootstrap(client);
     return { ...BOOTSTRAP_DEFAULTS, ...data };
   } catch {
-    /* The Host predates /api/web/bootstrap: fall back to /api/runtime and public probes. */
+    /* The Host predates /api/web/bootstrap: fall back to probe endpoints. */
   }
-  const [runtimeInfo, catalog, snapshot] = await Promise.all([
-    reads.runtime(client).catch(() => null),
+  /* Older Hosts (and every Host before this contract) answer 401 for unknown
+     /api/* paths, so derive the deployment facts from public reads instead. */
+  const [session, catalog, snapshot] = await Promise.all([
+    reads.githubSession(client).catch(() => null),
     reads.modelTiers(client).catch(() => null),
     reads.clusterLive(client, true).catch(() => null),
   ]);
-  /* Skip /auth/github/session when /api/runtime explicitly reports GitHub login disabled. */
-  const session =
-    runtimeInfo?.github_login === false
-      ? null
-      : await reads.githubSession(client).catch(() => null);
   const verifiers = (snapshot as { online?: { verifiers?: { verifier_mode?: string; mode?: string } } } | null)
     ?.online?.verifiers;
-  const liveRuntime = (snapshot as { runtime?: { version?: string } } | null)?.runtime;
-  const inferredOrigin =
-    runtimeInfo?.client_artifacts_hosted
-      ? apiBase() || (typeof location !== 'undefined' ? location.origin : null)
-      : null;
+  const runtime = (snapshot as { runtime?: { version?: string } } | null)?.runtime;
   return {
     ...BOOTSTRAP_DEFAULTS,
-    github_enabled: runtimeInfo ? Boolean(runtimeInfo.github_login) : session !== null,
+    github_enabled: session !== null,
     github_username: session?.login ?? null,
     github_bound: Boolean(session?.bound),
-    installer_origin: inferredOrigin,
-    remote_verifier: (runtimeInfo?.verifier_mode ?? verifiers?.verifier_mode ?? verifiers?.mode) === 'remote',
-    tokenless_workbench: runtimeInfo ? !runtimeInfo.auth_required : false,
-    metacognition: Boolean(runtimeInfo?.metacognition),
-    version: runtimeInfo?.version ?? liveRuntime?.version,
+    remote_verifier: (verifiers?.verifier_mode ?? verifiers?.mode) === 'remote',
+    version: runtime?.version,
     model_catalog: catalog,
   };
 }
@@ -176,6 +168,8 @@ function catalogOptions(catalog: ModelCatalog | null | undefined): string[] {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [token, setTokenState] = useState<string>(() => readStoredToken());
+  const [authRejected, setAuthRejected] = useState(false);
+  const rejectedRef = useRef(false);
   const [authEpoch, setAuthEpoch] = useState(0);
   const [bootstrap, setBootstrap] = useState<BootstrapResponse>(() => {
     const pre = window.__PROOFMESH_CONFIG__?.bootstrap;
@@ -194,9 +188,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () =>
       new ApiClient(
         () => tokenRef.current,
-        () => {
-          /* 401 on a stored token: keep it so the user can see the error, the
-             Engine behaved the same and only refreshed the GitHub login chip. */
+        (status) => {
+          /* A 401 means the stored credential is dead. Keep it in the input so
+             the user can correct it, but stop the polling loop and clear the
+             persisted copy so a reload does not repeat the same 401s. */
+          if (status !== 401 || rejectedRef.current) return;
+          rejectedRef.current = true;
+          writeStoredToken('');
+          setAuthRejected(true);
+          setAuthEpoch((epoch) => epoch + 1);
         },
       ),
     [],
@@ -228,10 +228,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (value: string) => {
       const trimmed = value.trim();
       const changed = trimmed !== tokenRef.current;
+      const wasRejected = rejectedRef.current;
+      rejectedRef.current = false;
+      setAuthRejected(false);
       tokenRef.current = trimmed;
       setTokenState(trimmed);
       writeStoredToken(trimmed);
-      if (changed) {
+      if (changed || wasRejected) {
         client.invalidate();
         setAuthEpoch((epoch) => epoch + 1);
       }
@@ -241,7 +244,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const forgetToken = useCallback(() => setToken(''), [setToken]);
 
-  const connected = Boolean(bootstrap.github_bound || token);
+  const connected = Boolean((bootstrap.github_bound || token) && !authRejected);
 
   const healthQuery = useQuery<HostHealth>({
     key: `health:${connected ? 'auth' : 'anon'}:${authEpoch}`,
@@ -294,6 +297,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       token,
       hasToken: Boolean(token),
       connected,
+      authRejected,
       authEpoch,
       client,
       health,
@@ -318,6 +322,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       bootstrapError,
       token,
       connected,
+      authRejected,
       authEpoch,
       client,
       health,
@@ -358,23 +363,6 @@ export function canManageTask(
   const owner = task?.owner_planner ?? null;
   if (!owner) return true;
   return owner === (memberId ?? health.member_id);
-}
-
-/**
- * 提案审批（「采纳重拆 / 拒绝」）入口是否可见。
- *
- * BRK-5：Engine 把 `allow_agent_approve_replan` 改名为
- * `planner_can_approve_replan`，且没有留别名。客户端优先读新字段，并在一个
- * 版本内回退到旧字段，避免滚动升级期间（新控制台 + 旧 Host）静默丢失入口。
- * 两个字段都缺时按 false 处理，不报错。
- */
-export function canApproveProposals(health: HostHealth | null | undefined): boolean {
-  if (!health) return false;
-  return Boolean(
-    health.role === 'admin' ||
-      health.member_id === null ||
-      (health.planner_can_approve_replan ?? health.allow_agent_approve_replan ?? false),
-  );
 }
 
 /** Engine `canOpenWorkbench` also honours the tokenless-workbench deployment flag. */

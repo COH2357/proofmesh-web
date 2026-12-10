@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useApi, useSession, canApproveProposals, canManageTask } from '@/core/session';
+import { useApi, useSession, canManageTask } from '@/core/session';
 import { POLL_INTERVAL_MS } from '@/api/config';
 import { commands, reads } from '@/api/endpoints';
 import { errorMessage, type ApiError } from '@/api/client';
@@ -66,7 +66,7 @@ function accessMessage(error: ApiError | Error | null): string {
 export function WorkbenchView({ taskId }: { taskId: string }) {
   const api = useApi();
   const session = useSession();
-  const { health, isVerifierRole, canOpenWorkbench, authEpoch, connected } = session;
+  const { health, isVerifierRole, canOpenWorkbench, authEpoch, connected, authRejected } = session;
   const { setStatus, toast, prompt } = useUI();
   const workspaceRef = useRef<HTMLDivElement>(null);
 
@@ -109,26 +109,26 @@ export function WorkbenchView({ taskId }: { taskId: string }) {
   const creditsQuery = useQuery<Credits>({
     key: `task-credits:${activeId}:${authEpoch}`,
     interval: POLL_INTERVAL_MS,
-    enabled: canOpenWorkbench && !isVerifierRole && Boolean(activeId),
+    enabled: Boolean(activeId),
     fetcher: () => reads.taskCredits(api, activeId) as Promise<unknown> as Promise<Credits>,
   });
   const runsQuery = useQuery<VerificationRow[]>({
     key: `task-runs:${activeId}:${authEpoch}`,
     interval: POLL_INTERVAL_MS,
-    enabled: canOpenWorkbench && !isVerifierRole && Boolean(activeId),
+    enabled: Boolean(activeId),
     initialData: [],
     fetcher: () => reads.taskVerifications(api, activeId) as Promise<unknown> as Promise<VerificationRow[]>,
   });
   const leaderboardQuery = useQuery<Leaderboard>({
     key: `leaderboard:${authEpoch}`,
     interval: POLL_INTERVAL_MS,
-    enabled: canOpenWorkbench && !isVerifierRole,
+    enabled: canOpenWorkbench,
     fetcher: () => reads.leaderboard(api) as Promise<unknown> as Promise<Leaderboard>,
   });
   const queueQuery = useQuery<DispatchQueue>({
     key: `queue:${authEpoch}:${queueModel}:${queueReadyOnly}`,
     interval: POLL_INTERVAL_MS,
-    enabled: canOpenWorkbench && !isVerifierRole && Boolean(activeId),
+    enabled: Boolean(activeId),
     fetcher: () =>
       reads.dispatchQueue(api, { model_id: queueModel, ready_only: queueReadyOnly }) as Promise<unknown> as Promise<DispatchQueue>,
   });
@@ -144,13 +144,13 @@ export function WorkbenchView({ taskId }: { taskId: string }) {
 
   useEffect(() => {
     if (!canOpenWorkbench) {
-      setStatus('请输入有效的访问令牌以连接 Host');
+      setStatus(authRejected ? '访问令牌无效或已过期，请重新连接 Host' : '请输入有效的访问令牌以连接 Host');
       return;
     }
     /* Connected again (or the token arrived after mount): drop the access hint. */
     setStatus('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canOpenWorkbench, isVerifierRole, setStatus]);
+  }, [canOpenWorkbench, isVerifierRole, authRejected, setStatus]);
 
   useEffect(() => {
     if (taskQuery.error && !task) setStatus(accessMessage(taskQuery.error));
@@ -528,7 +528,9 @@ export function WorkbenchView({ taskId }: { taskId: string }) {
               proposals={task.pending_proposals || []}
               nodes={nodes}
               canManage={canManage}
-              canApprove={canApproveProposals(health)}
+              canApprove={Boolean(
+                health && (health.role === 'admin' || health.member_id === null || health.allow_agent_approve_replan),
+              )}
               onRefresh={() => taskQuery.refresh()}
             />
             <RunsPanel runs={runsQuery.data ?? []} />

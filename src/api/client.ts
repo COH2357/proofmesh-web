@@ -57,7 +57,7 @@ export class ApiClient {
 
   constructor(
     private readonly readToken: () => string,
-    private readonly onUnauthorized?: () => void,
+    private readonly onUnauthorized?: (status: number) => void,
     private readonly base: () => string = apiBase,
   ) {}
 
@@ -94,7 +94,7 @@ export class ApiClient {
       const body = await readJson(response);
       if (response.status === 401 || response.status === 403) {
         this.cache.delete(path);
-        this.onUnauthorized?.();
+        this.onUnauthorized?.(response.status);
       }
       if (!response.ok) throw toError(response.status, path, body);
       if (response.status === 200) {
@@ -129,7 +129,7 @@ export class ApiClient {
     const body = await readJson(response);
     if (response.status === 401 || response.status === 403) {
       this.cache.delete(path);
-      this.onUnauthorized?.();
+      this.onUnauthorized?.(response.status);
     }
     if (!response.ok) throw toError(response.status, path, body);
     return body as T;
