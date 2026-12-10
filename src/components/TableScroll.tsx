@@ -189,9 +189,6 @@ export function TableScroll({ id, className, nowrap, tableClassName, children }:
           onPointerCancel={endDrag}
         />
       </div>
-      <p className="scroll-hint" hidden={!rail.overflow} aria-hidden="true">
-        左右拖动滑块 / 滑动查看剩余部分
-      </p>
     </>
   );
 }

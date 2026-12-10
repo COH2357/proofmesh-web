@@ -75,16 +75,14 @@ describe('DataTable', () => {
     expect(wrap?.tagName).toBe('DIV');
     expect(wrap?.querySelectorAll('tbody tr').length).toBe(15);
     const rail = container.querySelector('.scroll-rail');
-    const hint = container.querySelector('.scroll-hint');
     const pager = container.querySelector('nav.pager');
     expect(rail).not.toBeNull();
-    expect(hint).not.toBeNull();
+    expect(container.querySelector('.scroll-hint')).toBeNull();
     expect(pager).not.toBeNull();
     expect(pager?.className).toBe('pager');
-    // pager 必须排在 rail/hint 之后，避免插到表格与滑轨之间。
+    // pager 必须排在 rail 之后，避免插到表格与滑轨之间。
     expect((wrap?.compareDocumentPosition(pager!) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect((rail?.compareDocumentPosition(pager!) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect((hint?.compareDocumentPosition(pager!) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows the empty note without a table', () => {
