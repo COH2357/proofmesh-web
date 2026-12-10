@@ -58,7 +58,11 @@ main {
 
 /* “待验 · 自用”：点下划线出气泡（气泡位置由 TrustHint 用 fixed 计算）。 */
 .trust-hint {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 4px;
+  margin: -2px -4px;
   border: 0;
   background: none;
   color: var(--ink);
@@ -67,6 +71,7 @@ main {
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 .trust-hint:hover,
 .trust-hint:focus-visible {
@@ -76,7 +81,7 @@ main {
 .trust-tooltip {
   position: fixed;
   z-index: 1000;
-  max-width: 240px;
+  max-width: min(240px, calc(100vw - 24px));
   padding: 8px 12px;
   border-radius: 8px;
   background: #1f2a28;
@@ -87,6 +92,9 @@ main {
   transform: translateX(-50%);
   box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
 }
+.trust-tooltip[data-placement='above'] {
+  transform: translate(-50%, -100%);
+}
 .trust-tooltip::before {
   content: "";
   position: absolute;
@@ -96,6 +104,22 @@ main {
   height: 10px;
   background: inherit;
   transform: translateX(-50%) rotate(45deg);
+}
+.trust-tooltip[data-placement='above']::before {
+  top: auto;
+  bottom: -5px;
+}
+/* 触摸设备：信任提示与滑轨给更大的手指落点。 */
+@media (pointer: coarse) {
+  .trust-hint {
+    min-height: 36px;
+    padding: 6px;
+    margin: -6px;
+  }
+  .scroll-rail {
+    height: 16px;
+    margin-top: 6px;
+  }
 }
 @media (forced-colors: active) {
   .trust-hint {

@@ -12,12 +12,16 @@ interface TooltipPosition {
   top: number;
 }
 
+type Placement = 'below' | 'above';
+
 const TOOLTIP_MAX_WIDTH = 240;
 const VIEWPORT_MARGIN = 12;
+const TOOLTIP_ESTIMATED_HEIGHT = 78;
 
 export function TrustHint() {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<TooltipPosition | null>(null);
+  const [placement, setPlacement] = useState<Placement>('below');
   const buttonRef = useRef<HTMLButtonElement>(null);
   const bubbleId = `trust-hint-${useId().replace(/:/g, '')}`;
 
@@ -28,12 +32,15 @@ export function TrustHint() {
     }
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const half = TOOLTIP_MAX_WIDTH / 2;
+    const half = Math.min(TOOLTIP_MAX_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2) / 2;
     const left = Math.min(
       window.innerWidth - half - VIEWPORT_MARGIN,
       Math.max(half + VIEWPORT_MARGIN, rect.left + rect.width / 2),
     );
-    setPosition({ left, top: rect.bottom + 10 });
+    // 气泡默认在下方；下方空间不足且上方够放时翻到上方，避免在手机底部被裁掉。
+    const above = rect.bottom + TOOLTIP_ESTIMATED_HEIGHT > window.innerHeight && rect.top > TOOLTIP_ESTIMATED_HEIGHT;
+    setPlacement(above ? 'above' : 'below');
+    setPosition({ left, top: above ? rect.top - 10 : rect.bottom + 10 });
     setOpen(true);
   };
 
@@ -79,6 +86,7 @@ export function TrustHint() {
               id={bubbleId}
               role="tooltip"
               className="trust-tooltip"
+              data-placement={placement}
               style={{ left: position.left, top: position.top }}
             >
               如需共享算力请联系管理员
