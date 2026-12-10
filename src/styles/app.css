@@ -69,7 +69,7 @@ main {
   background: var(--chart-three);
 }
 .token-metric:nth-child(4) dt::before {
-  background: var(--chart-four);
+  background: var(--chart-four, #b3aaf4);
 }
 .token-metric dd {
   margin: 0;

@@ -11,6 +11,8 @@ import { reads } from '@/api/endpoints';
 import { errorMessage } from '@/api/client';
 import { useQuery, useTick } from '@/core/hooks';
 import { formatClock, formatCompactTokens, formatInteger } from '@/core/format';
+import { pieBackground } from '@/components/MetricPie';
+import { TokenSummary } from './TokenSummary';
 import { focusSection } from '@/core/router';
 import { useTileMotion, playStartEntrance } from '@/core/theme';
 import { useUI } from '@/core/ui';
@@ -21,21 +23,6 @@ import { Observatory } from './Observatory';
 import type { ClusterAlert, LiveSnapshot } from './types';
 
 type SyncPoint = { epoch: number; mono: number; started: number };
-
-const CHART_COLORS = ['var(--chart-one)', 'var(--chart-two)', 'var(--chart-three)', 'var(--chart-four)'];
-
-function pieBackground(counts: number[]): string {
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  if (!total) return 'none';
-  let sum = 0;
-  const slices: string[] = [];
-  counts.forEach((count, index) => {
-    const start = (sum / total) * 100;
-    sum += count;
-    slices.push(`${CHART_COLORS[index]} ${start}% ${(sum / total) * 100}%`);
-  });
-  return `conic-gradient(${slices.join(', ')})`;
-}
 
 function alertClass(severity: string): string {
   return severity || 'warning';
@@ -337,37 +324,7 @@ export function LiveView({ sub }: { sub: string }) {
                 ) : null
               }
             >
-              <div className="token-summary">
-                <span
-                  id="token-pie"
-                  className="metric-pie"
-                  aria-hidden="true"
-                  style={{ backgroundImage: tokens ? pieBackground([tokens.self_reported_input, tokens.self_reported_output]) : 'none' }}
-                />
-                <dl className="token-metrics">
-                  <div className="token-metric">
-                    <dt>会话输入</dt>
-                    <dd id="input-tokens">{tokens ? formatCompactTokens(tokens.self_reported_input) : '—'}</dd>
-                  </div>
-                  <div className="token-metric">
-                    <dt>会话输出</dt>
-                    <dd id="output-tokens">{tokens ? formatCompactTokens(tokens.self_reported_output) : '—'}</dd>
-                  </div>
-                  <div className="token-metric">
-                    <dt>探索</dt>
-                    <dd id="exploration-tokens">
-                      {tokens ? formatCompactTokens(tokens.self_reported_exploration) : '0'}
-                    </dd>
-                  </div>
-                  <div className="token-metric">
-                    <dt>总自报</dt>
-                    <dd id="reported-tokens-total">
-                      {tokens ? formatCompactTokens(tokens.self_reported_total) : '0'}
-                    </dd>
-                  </div>
-                </dl>
-                <small className="token-scope">输入/输出只拆分会话申报；总自报量包含探索事件用量</small>
-              </div>
+              <TokenSummary tokens={tokens} />
             </Tile>
 
             <Tile
