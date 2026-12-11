@@ -48,6 +48,10 @@ function SiteNotices() {
   const api = useApi();
   const { connected } = useSession();
   const { data } = useQuery<SiteNoticesResponse>({
+    // The notice feed is identity-dependent (Host notice_page: public_only =
+    // !authenticated, member-scoped), so keep the auth/anon key: an identity
+    // flip must revalidate with the new scope instead of retaining the
+    // previous scope's announcements (#66 review).
     key: `site-notices:${connected ? 'auth' : 'anon'}`,
     interval: POLL_INTERVAL_MS,
     fetcher: () => reads.siteNotices(api),
@@ -98,7 +102,7 @@ function UpdateBanner({ version }: { version?: string | null }) {
 
 function ConsoleApp() {
   const route = useConsoleRoute();
-  const { bootstrap, authEpoch, health, connected } = useSession();
+  const { bootstrap, bootstrapReady, authEpoch, health } = useSession();
 
   useEffect(() => {
     const titles: Record<Destination, string> = {
@@ -113,16 +117,22 @@ function ConsoleApp() {
   return (
     <main>
       <UpdateBanner version={health?.version} />
+      {/* Hold the token form until the bootstrap says GitHub login is off;
+          otherwise it flashes for signed-in visitors before switching to the
+          GitHub account (#66). */}
       <Masthead
         hostVersion={health?.version}
-        showAuthForm={!bootstrap.github_enabled && route.tab !== 'admin'}
+        showAuthForm={bootstrapReady && !bootstrap.github_enabled && route.tab !== 'admin'}
       />
       <SiteNotices />
       <DestinationNav route={route} />
       <StatusMessage />
-      {/* Remounting on credential change resets every view's local state, matching
-          the Engine's "swap in empty templates, then update()" behaviour. */}
-      <div key={`${authEpoch}:${connected ? 'auth' : 'anon'}`} id="console-view">
+      {/* authEpoch bumps on every credential change the user makes (token set /
+          clear); remounting then resets each view's local state, matching the
+          Engine's "swap in empty templates, then update()" behaviour. The
+          identity revealed by the initial bootstrap must NOT remount the
+          console (#66): views revalidate their data in place instead. */}
+      <div key={authEpoch} id="console-view">
         {route.tab === 'live' ? <LiveView sub={route.sub} /> : null}
         {route.tab === 'workbench' ? <WorkbenchView taskId={route.sub} /> : null}
         {route.tab === 'invite' ? <JoinView query={route.inviteQuery} /> : null}
