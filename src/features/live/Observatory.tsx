@@ -154,7 +154,7 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
   ) =>
     rows.map((row) => [
       key === 'model_id' ? (
-        <span>
+        <span data-entity={row.model_id || ''}>
           {`${row.model_id || ''} `}
           <TierBadge tier={row.model_tier} />
         </span>
@@ -199,7 +199,7 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
         <DataTable
           id="live-provers"
           nowrap
-          columns={['成员', '模型', '档位', { label: '租约', align: 'end' }]}
+          columns={[{ label: '成员', entity: true }, { label: '模型', entity: true }, '档位', { label: '租约', align: 'end' }]}
           rows={provers.map((prover) => [
             prover.member,
             prover.model_id || 'unknown',
@@ -218,7 +218,7 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
           id="live-members"
           nowrap
           columns={[
-            '成员',
+            { label: '成员', entity: true },
             { label: '得分', align: 'end' },
             { label: '占比', align: 'end' },
             { label: '叶子', align: 'end' },
@@ -256,8 +256,8 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
           id="live-workers"
           nowrap
           columns={[
-            '节点 ID',
-            '成员',
+            { label: '节点 ID', entity: true },
+            { label: '成员', entity: true },
             '后端',
             '版本',
             '模式',
@@ -285,7 +285,7 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
           <DataTable
             id="worker-modules"
             nowrap
-            columns={['节点 ID', { label: 'L1 模块数', align: 'end' }, { label: 'L2 模块数', align: 'end' }, '已缓存版本']}
+            columns={[{ label: '节点 ID', entity: true }, { label: 'L1 模块数', align: 'end' }, { label: 'L2 模块数', align: 'end' }, '已缓存版本']}
             rows={inventories.map((worker) => [
               <StatusId
                 key={`${worker.worker_id}-module-status`}
@@ -307,7 +307,7 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
             id="live-models"
             nowrap
             columns={[
-              '模型',
+              { label: '模型', entity: true },
               { label: '已验证叶子', align: 'end' },
               { label: '拆分', align: 'end' },
               { label: '探索记录', align: 'end' },
@@ -324,7 +324,7 @@ export function Observatory({ snapshot }: { snapshot: LiveSnapshot | null }) {
             id="live-harnesses"
             nowrap
             columns={[
-              '客户端',
+              { label: '客户端', entity: true },
               { label: '已验证叶子', align: 'end' },
               { label: '拆分', align: 'end' },
               { label: '探索记录', align: 'end' },

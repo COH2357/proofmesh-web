@@ -420,25 +420,98 @@ button.section-link.feed-more {
   background: color-mix(in srgb, var(--tint) 48%, transparent);
 }
 
+/* 最后一列按内容收缩，避免 100% 表格把“自报 Token”拉出一大块空白。 */
+.table-wrap th:last-child,
+.table-wrap td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
 /* 窄屏：首列吸附，横向滚动时保留行标识（.table-wrap 本身就是横向滚动容器）。 */
 @media (max-width: 900px) {
-  .table-wrap.table-nowrap thead th:first-child,
-  .table-wrap.table-nowrap tbody td:first-child {
+  .table-wrap.table-pin-first thead th:first-child,
+  .table-wrap.table-pin-first tbody td:first-child {
     position: sticky;
     inset-inline-start: 0;
     z-index: 1;
     background: var(--page);
     box-shadow: 1px 0 0 color-mix(in srgb, var(--line) 70%, transparent);
   }
-  .table-wrap.table-nowrap thead th:first-child {
+  .table-wrap.table-pin-first thead th:first-child {
     background: color-mix(in srgb, var(--panel) 62%, var(--page));
   }
-  .table-wrap.table-nowrap tbody tr:nth-child(even) td:first-child {
+  .table-wrap.table-pin-first tbody tr:nth-child(even) td:first-child {
     background: color-mix(in srgb, var(--tint) 48%, var(--page));
   }
+  /* 手机首列：15 字符宽度上限；名字超出时用省略号，完整 ID 仍在 title/aria-label。 */
+  .table-wrap.table-pin-first thead th:first-child,
+  .table-wrap.table-pin-first tbody td:first-child {
+    width: calc(15ch + 24px);
+    max-width: calc(15ch + 24px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .table-wrap.table-pin-first td:first-child > .status-id,
+  .table-wrap.table-pin-first td:first-child > span,
+  .table-wrap.table-pin-first td:first-child > a,
+  .table-wrap.table-pin-first .entity-cell {
+    display: block;
+    max-width: 15ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.table-wrap .entity-cell {
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.table-wrap .entity-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 完整名称 sheet（移动端首列截断后点击查看）。 */
+.name-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 38%);
+}
+.name-sheet-card {
+  width: min(100% - 20px, 460px);
+  margin-bottom: 12px;
+  padding: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  border: var(--control-border) solid var(--field-border);
+}
+.name-sheet-value {
+  display: block;
+  margin-bottom: 12px;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.name-sheet-actions {
+  display: flex;
+  gap: 6px;
 }
 @media (hover: hover) and (max-width: 900px) {
-  .table-wrap.table-nowrap tbody tr:hover td:first-child {
+  .table-wrap.table-pin-first tbody tr:hover td:first-child {
     background: var(--selected);
   }
 }
@@ -507,7 +580,15 @@ button.section-link.feed-more {
   }
   .destinations > a,
   .destinations > a[aria-current] {
-    transition: background-color 90ms ease, color 90ms ease;
+    transition: none;
+  }
+}
+
+/* 高对比度下伪元素滑块可能被系统重置，用系统 Highlight 描边保留激活指示。 */
+@media (forced-colors: active) {
+  .destinations > a[aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
