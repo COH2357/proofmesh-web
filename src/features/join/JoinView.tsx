@@ -76,7 +76,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const initialised = useRef(false);
 
   /* invite code from `#invite?code=…&scope=…` */
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => sessionStorage.getItem('proofmesh_github_invite') || '');
   const [scope, setScope] = useState<'prover' | 'planner' | null>(null);
   const [redeemRoles, setRedeemRoles] = useState({
     prover: true,
@@ -108,6 +108,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     const incomingScope = query.get('scope');
     if (incomingCode) {
       setCode(incomingCode);
+      sessionStorage.setItem('proofmesh_github_invite', incomingCode);
       if (!installerOrigin) setCredential('invite');
       initialised.current = true;
       history.replaceState({ ...(history.state || {}), workerCredential: credential }, '', '#invite');
@@ -371,6 +372,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         roles: picked,
       });
       setCode('');
+      sessionStorage.removeItem('proofmesh_github_invite');
       setRedeemed(result);
       setCredential('invite');
       history.replaceState({ ...(history.state || {}), workerCredential: 'invite' }, '');
@@ -416,6 +418,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       <div className="view-title">
         <h1>成员接入</h1>
       </div>
+      {bootstrap.github_enabled ? (
+        <section className="join-guide">
+          <h2>使用 GitHub 身份加入团队</h2>
+          <p>在个人中心填写成员 ID、选择证明角色，也可同时勾选 Verifier（草稿验证）。</p>
+          <a href="/account">前往个人中心加入团队</a>
+        </section>
+      ) : (
       <div className="join-grid">
         <section className="join-guide">
           <h2>成员如何加入</h2>
@@ -558,6 +567,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           </article>
         </section>
       </div>
+      )}
 
       <section id="admin-invites-panel" hidden={!isAdminPanel}>
         <h2>管理员如何邀请成员</h2>

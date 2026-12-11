@@ -156,6 +156,7 @@ function AccountView({ api, theme, onToggleTheme }: { api: ApiClient; theme: str
         }
       } else {
         setAccount(result);
+        if ('code' in data && result.member_id) sessionStorage.removeItem('proofmesh_github_invite');
       }
     } catch (error) {
       const message = errorMessage(error);
@@ -505,7 +506,7 @@ function BindForm({ hidden, onSubmit }: { hidden: boolean; onSubmit: (token: str
   );
 }
 
-function JoinForm({
+export function JoinForm({
   hidden,
   onSubmit,
 }: {
@@ -514,11 +515,9 @@ function JoinForm({
 }) {
   const [code, setCode] = useState(() => sessionStorage.getItem('proofmesh_github_invite') || '');
   const [memberId, setMemberId] = useState('');
-  const [role, setRole] = useState('prover');
-
-  useEffect(() => {
-    if (sessionStorage.getItem('proofmesh_github_invite')) sessionStorage.removeItem('proofmesh_github_invite');
-  }, []);
+  const [primary, setPrimary] = useState('prover');
+  const [verifier, setVerifier] = useState(false);
+  const roles = [primary, verifier ? 'verifier' : ''].filter(Boolean);
 
   return (
     <form
@@ -527,7 +526,7 @@ function JoinForm({
       hidden={hidden}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit({ code, member_id: memberId, roles: [role] });
+        onSubmit({ code, member_id: memberId, roles });
       }}
     >
       <h2>使用团队邀请加入</h2>
@@ -540,14 +539,18 @@ function JoinForm({
         <input name="member_id" required value={memberId} onChange={(event) => setMemberId(event.target.value)} />
       </label>
       <label>
-        角色
-        <select name="role" value={role} onChange={(event) => setRole(event.target.value)}>
+        证明角色
+        <select name="role" value={primary} onChange={(event) => setPrimary(event.target.value)}>
           <option>prover</option>
           <option>planner</option>
-          <option>verifier</option>
+          <option value="">无</option>
         </select>
       </label>
-      <button type="submit">加入团队</button>
+      <label>
+        <input type="checkbox" checked={verifier} onChange={(event) => setVerifier(event.target.checked)} />
+        Verifier（草稿验证）
+      </label>
+      <button type="submit" disabled={!roles.length}>加入团队</button>
     </form>
   );
 }
