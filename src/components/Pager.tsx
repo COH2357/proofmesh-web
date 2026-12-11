@@ -114,13 +114,22 @@ export function Pager({ total, page, pageSize, totalPages, visible, onPage, onSi
   );
 }
 
+/** 列定义：纯标签，或带对齐方式的列（数值列右对齐，便于竖向比对）。 */
+export interface ColumnSpec {
+  label: string;
+  /** `end` = 数值列右对齐（样式在 app.css 的 `.table-wrap .num`）。 */
+  align?: 'start' | 'end';
+}
+
+export type DataTableColumn = string | ColumnSpec;
+
 export interface DataTableProps {
   /** Container id — keeps DOM ids the stylesheet references (`#queue`, `#live-members`, ...). */
   id?: string;
   className?: string;
   /** Class applied to the inner <table> (e.g. `queue-table`, `runs-table`). */
   tableClassName?: string;
-  columns: string[];
+  columns: DataTableColumn[];
   rows: ReactNode[][];
   empty?: ReactNode;
   pageSize?: PageSize;
@@ -149,6 +158,8 @@ export function DataTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
   const visible = slicePage(rows, pager);
+  const specs = columns.map((column) => (typeof column === 'string' ? { label: column } : column));
+  const alignClass = (index: number) => (specs[index]?.align === 'end' ? 'num' : undefined);
   return (
     <>
       <TableScroll id={id} className={className} nowrap={nowrap}>
@@ -158,9 +169,9 @@ export function DataTable({
           <table className={tableClassName}>
             <thead>
               <tr>
-                {columns.map((label, index) => (
-                  <th key={`${label}-${index}`} scope="col">
-                    {label}
+                {specs.map((spec, index) => (
+                  <th key={`${spec.label}-${index}`} scope="col" className={alignClass(index)}>
+                    {spec.label}
                   </th>
                 ))}
               </tr>
@@ -169,7 +180,9 @@ export function DataTable({
               {visible.map((row, rowIndex) => (
                 <tr key={rowIndex}>
                   {row.map((cell, cellIndex) => (
-                    <td key={cellIndex}>{cell}</td>
+                    <td key={cellIndex} className={alignClass(cellIndex)}>
+                      {cell}
+                    </td>
                   ))}
                 </tr>
               ))}

@@ -90,4 +90,19 @@ describe('DataTable', () => {
     expect(container.querySelector('table')).toBeNull();
     expect(container.querySelector('p.note')?.textContent).toBe('暂无记录');
   });
+
+  it('marks only end-aligned columns with num on th and td', () => {
+    const { container } = render(
+      <DataTable
+        columns={['成员', { label: '得分', align: 'end' }]}
+        rows={[['ada', '42']]}
+      />,
+    );
+    const headers = container.querySelectorAll('thead th');
+    const cells = container.querySelectorAll('tbody td');
+    expect(headers[0].classList.contains('num')).toBe(false);
+    expect(headers[1].classList.contains('num')).toBe(true);
+    expect(cells[0].classList.contains('num')).toBe(false);
+    expect(cells[1].classList.contains('num')).toBe(true);
+  });
 });

@@ -398,3 +398,125 @@ button.section-link.feed-more {
     -webkit-user-select: none;
   }
 }
+
+/* ===========================================================================
+ * 表格显示逻辑
+ *
+ * 边界：只在 app.css 追加覆盖；dashboard.css、tile-motion.css 与 Engine 逐字节一致。
+ * 不改 DOM 契约（id / class 不增删改名），不改接口、字段与轮询语义。
+ * 颜色全部由现有主题变量派生（var() / color-mix()），不引入新色相。
+ * ========================================================================= */
+
+/* --- 表格：表头加重、数值列右对齐、斑马纹更清楚 --------------------------- */
+.table-wrap thead th {
+  background: color-mix(in srgb, var(--panel) 62%, transparent);
+  padding-block: 10px;
+}
+.table-wrap th.num,
+.table-wrap td.num {
+  text-align: right;
+}
+.table-wrap tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--tint) 48%, transparent);
+}
+
+/* 窄屏：首列吸附，横向滚动时保留行标识（.table-wrap 本身就是横向滚动容器）。 */
+@media (max-width: 900px) {
+  .table-wrap.table-nowrap thead th:first-child,
+  .table-wrap.table-nowrap tbody td:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--page);
+    box-shadow: 1px 0 0 color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .table-wrap.table-nowrap thead th:first-child {
+    background: color-mix(in srgb, var(--panel) 62%, var(--page));
+  }
+  .table-wrap.table-nowrap tbody tr:nth-child(even) td:first-child {
+    background: color-mix(in srgb, var(--tint) 48%, var(--page));
+  }
+}
+@media (hover: hover) and (max-width: 900px) {
+  .table-wrap.table-nowrap tbody tr:hover td:first-child {
+    background: var(--selected);
+  }
+}
+
+/* ===========================================================================
+ * 顶部导航：选中框在四个目的地之间滑动
+ *
+ * 原本激活项自己涂 --accent 底色，切换是硬切。这里把底色挪到 nav 的 ::after 上，
+ * 用 --nav-index 平移（translateX 的百分比按自身宽度算，一列正好 100%），
+ * 四个 <a> 保持透明底并压在滑块之上，只留文字与图标。
+ * --nav-index 由 :has() 读 aria-current 得到，不改 App.tsx 的 DOM。
+ * ========================================================================= */
+.destinations {
+  --nav-index: 0;
+}
+.destinations::after {
+  content: "";
+  grid-row: 1;
+  grid-column: 1;
+  align-self: stretch;
+  justify-self: stretch;
+  background: var(--accent);
+  pointer-events: none;
+  transform: translateX(calc(var(--nav-index) * 100%));
+  transition: transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.destinations > a {
+  grid-row: 1;
+  z-index: 1;
+  /* 失活项：滑块已经离开，文字立刻回到常规色，否则浅色字会留在浅底上看不清。 */
+  transition: background-color 90ms ease, color 120ms ease;
+}
+.destinations > a:nth-of-type(1) {
+  grid-column: 1;
+}
+.destinations > a:nth-of-type(2) {
+  grid-column: 2;
+}
+.destinations > a:nth-of-type(3) {
+  grid-column: 3;
+}
+.destinations > a:nth-of-type(4) {
+  grid-column: 4;
+}
+/* 激活项不再自己涂底色，底色由滑块提供。 */
+.destinations > a[aria-current] {
+  background: transparent;
+  /* 激活项：文字稍晚一点才变浅色，等滑块滑到位再换，避免浅色字先落在浅底上。 */
+  transition: background-color 90ms ease, color 150ms ease 70ms;
+}
+.destinations:has(> a:nth-of-type(1)[aria-current]) {
+  --nav-index: 0;
+}
+.destinations:has(> a:nth-of-type(2)[aria-current]) {
+  --nav-index: 1;
+}
+.destinations:has(> a:nth-of-type(3)[aria-current]) {
+  --nav-index: 2;
+}
+.destinations:has(> a:nth-of-type(4)[aria-current]) {
+  --nav-index: 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .destinations::after {
+    transition: none;
+  }
+  .destinations > a,
+  .destinations > a[aria-current] {
+    transition: background-color 90ms ease, color 90ms ease;
+  }
+}
+
+/* 没有 :has() 的浏览器：隐藏滑块，激活项自己涂底色，避免“没有选中态”。 */
+@supports not selector(:has(*)) {
+  .destinations::after {
+    display: none;
+  }
+  .destinations > a[aria-current] {
+    background: var(--accent);
+  }
+}
