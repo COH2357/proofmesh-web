@@ -17,6 +17,7 @@ import { useQuery } from '@/core/hooks';
 import { reads } from '@/api/endpoints';
 import type { SiteNoticesResponse } from '@/api/types';
 import { Masthead } from '@/components/Masthead';
+import { SupportFooter } from '@/components/SupportFooter';
 import { AdminIcon, InviteIcon, LiveIcon, WorkbenchIcon } from '@/components/icons';
 import { LiveView } from '@/features/live/LiveView';
 import { WorkbenchView } from '@/features/workbench/WorkbenchView';
@@ -164,6 +165,7 @@ export default function App() {
             <Route path="*" element={<ConsoleApp />} />
           </Routes>
         </SessionProvider>
+        <SupportFooter />
       </BrowserRouter>
     </UIProvider>
   );

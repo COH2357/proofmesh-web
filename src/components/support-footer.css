@@ -1,0 +1,22 @@
+.site-support {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 16px clamp(24px, 3.2vw, 64px);
+  border-top: 1px solid var(--line);
+}
+
+.site-support__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+@media (min-width: 1920px) {
+  .site-support {
+    padding-inline: clamp(64px, 5vw, 140px);
+  }
+}
