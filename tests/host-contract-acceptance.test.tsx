@@ -759,7 +759,53 @@ describe('§4 member & GitHub account flows', () => {
     await waitFor(() => {
       expect(container.querySelector('#redeem-token')?.textContent).toBe('pm_test_redeem_token');
     });
-    expect(container.querySelector('#join-command')?.textContent).toContain('--admission auto');
+    /* Verifier 现在是 compose 三步：客户端只 enroll 设备令牌，准入体现在 .env 的 Worker 参数。 */
+    const join = container.querySelector('#join-command')?.textContent ?? '';
+    expect(join).toContain('proofmesh-client worker enroll');
+    expect(join).toContain('docker compose up -d');
+    expect(join).toContain('PROOFMESH_WORKER_FLAGS 设为 --admission');
+  });
+
+  it('renders the compose deployment, not install.sh, when a pure Verifier is selected', async () => {
+    window.__PROOFMESH_CONFIG__ = {
+      bootstrap: {
+        github_enabled: false,
+        github_username: null,
+        github_bound: false,
+        installer_origin: 'https://host.example',
+        remote_verifier: true,
+        tokenless_workbench: false,
+        metacognition: false,
+        admin_credential_configured: true,
+        version: '2.15.0',
+      },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(401, { error: 'bearer token required' })),
+    );
+
+    const { container } = render(
+      <UIProvider>
+        <SessionProvider>
+          <JoinView query={null} />
+        </SessionProvider>
+      </UIProvider>,
+    );
+
+    fireEvent.change(container.querySelector('#invite-url')!, { target: { value: 'https://host.example' } });
+    fireEvent.change(container.querySelector('#invite-role')!, { target: { value: 'verifier' } });
+
+    await waitFor(() => {
+      expect(container.querySelector('#join-command')?.textContent).toContain('proofmesh-client worker enroll');
+    });
+    const join = container.querySelector('#join-command')?.textContent ?? '';
+    expect(join).toContain('docker compose up -d');
+    expect(join).toContain('deploy/verifier');
+    expect(join).toContain('https://github.com/ProofMesh-org/proofmesh-client/tree/main/deploy/verifier');
+    /* Verifier 不再由客户端安装器/安装向导部署。 */
+    expect(join).not.toContain('install.sh');
+    expect(container.querySelector('#verifier-install-guide')?.textContent).toContain('docker compose up -d');
   });
 
   it('loads AccountPage via POST /auth/github/account and renders signed-out link on 403', async () => {

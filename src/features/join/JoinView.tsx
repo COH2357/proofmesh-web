@@ -22,10 +22,13 @@ import { joinPrompt } from './prompts.generated';
 import { MEMBER_ID_ERROR, MEMBER_ID_HINT, isValidMemberId } from './memberId';
 import {
   buildLegacyCommands,
+  buildVerifierDeployCommand,
   cmdQuote,
   inviteBaseUrl,
   quoteArg,
   shellQuote,
+  VERIFIER_DEPLOY_HELP,
+  VERIFIER_DEPLOY_URL,
 } from './commands';
 import type { AdminInvite, AdminToken, AgentsReport, CreateInviteResult, RedeemResult } from './types';
 
@@ -35,8 +38,8 @@ const ROLE_OPTIONS = [
   ['researcher+verifier', 'Researcher + Verifier'],
   ['planner', 'Planner（数学拆题）'],
   ['verifier', 'Verifier（贡献 Lean 算力）'],
-  ['planner+verifier', 'Planner + Verifier（本机优先验证）'],
-  ['prover+verifier', 'Prover + Verifier（本机优先验证）'],
+  ['planner+verifier', 'Planner + Verifier（团队远程验证池）'],
+  ['prover+verifier', 'Prover + Verifier（团队远程验证池）'],
   ['admin', 'Admin'],
   ['admin+verifier', 'Admin + Verifier'],
 ] as const;
@@ -71,8 +74,6 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const [member, setMember] = useState('bob');
   const [model, setModel] = useState('');
   const [task, setTask] = useState('');
-  const [credential, setCredential] = useState<'static' | 'invite'>('static');
-  const [onlyOwn, setOnlyOwn] = useState(false);
   const [attachSlot, setAttachSlot] = useState('');
   const initialised = useRef(false);
 
@@ -109,9 +110,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     const incomingScope = query.get('scope');
     if (incomingCode) {
       setCode(incomingCode);
-      if (!installerOrigin) setCredential('invite');
       initialised.current = true;
-      history.replaceState({ ...(history.state || {}), workerCredential: credential }, '', '#invite');
     }
     if (incomingScope === 'planner') {
       setScope('planner');
@@ -124,7 +123,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     if (remoteVerifier && /linux/i.test(platform) && !/android|cros/i.test(platform)) {
       setRedeemRoles((current) => ({ ...current, verifier: true }));
     }
-  }, [query, installerOrigin, remoteVerifier, credential]);
+  }, [query, installerOrigin, remoteVerifier]);
 
   const invitesQuery = useQuery<AdminInvite[]>({
     key: `admin-invites:${session.authEpoch}:${isAdminPanel ? 'admin' : 'none'}`,
@@ -186,7 +185,6 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       const mcp = `${url}/mcp`;
       const onInstallerHost = Boolean(installerOrigin) && url === installerOrigin;
       const useWizard = onInstallerHost && (!participant || automatic);
-      const usingInvite = !onInstallerHost && credential === 'invite';
       if (!isValidMemberId(memberValue)) {
         throw new Error(MEMBER_ID_ERROR);
       }
@@ -200,7 +198,14 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       const linux = installerOrigin ? `curl -fsSL ${installerOrigin}/install.sh | sh` : '';
       const windows = installerOrigin ? `irm ${installerOrigin}/install.ps1 | iex` : '';
 
-      let joinCommand = '';
+      /* Verifier 不走本机安装向导：客户端只 enroll 设备令牌，容器来自 client 仓的静态 Compose。 */
+      const verifierDeploy = verifier
+        ? buildVerifierDeployCommand(url, {
+            admission: Boolean(redeemed?.verifier_admission ?? redeemed?.admission),
+          })
+        : '';
+
+      let participantCommand = '';
       let windowsCommand = '';
       let clientConfig = '';
       let clientConfigPath = '';
@@ -209,33 +214,27 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       let attachFieldHidden = false;
       let manualTokenNoteHidden = false;
 
-      if (useWizard) {
-        joinCommand = linux;
+      if (participant && useWizard) {
+        participantCommand = linux;
         windowsCommand = windows;
         provideCommand = /Win/i.test(navigator.platform) ? windows : linux;
         provideHelp = '在本机运行安装向导，选择 Prover 和实际使用的模型。';
         attachFieldHidden = true;
         manualTokenNoteHidden = true;
-      } else {
+      } else if (participant) {
         const result = buildLegacyCommands({
           base: url,
           mcp,
-          usingInvite,
-          member: memberValue,
           model: modelValue,
           task: taskValue,
           client: clientId,
           spec,
-          verifier: verifier && !onInstallerHost,
           participant,
           participantTools,
-          onlyOwn,
           installCommand,
           attachSlot,
-          admission: redeemed?.verifier_admission ? 'auto' : redeemed?.admission,
-          redeemedMember: redeemed?.member_id ?? null,
         });
-        joinCommand = result.joinCommand;
+        participantCommand = result.joinCommand;
         windowsCommand = result.windowsCommand;
         clientConfig = result.clientConfig;
         clientConfigPath = result.clientConfigPath;
@@ -243,10 +242,17 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         provideHelp = result.provideHelp;
         attachFieldHidden = result.attachFieldHidden;
         manualTokenNoteHidden = result.manualTokenNoteHidden;
-        if (onInstallerHost && verifier) {
-          joinCommand += `\n# Verifier 请运行安装向导并选择 Verifier\n${linux}`;
-        }
       }
+
+      if (verifier && !participant) {
+        provideCommand = verifierDeploy;
+        provideHelp = VERIFIER_DEPLOY_HELP;
+        windowsCommand = '';
+        attachFieldHidden = true;
+        manualTokenNoteHidden = true;
+      }
+
+      const joinCommand = [participantCommand, verifierDeploy].filter(Boolean).join('\n\n');
 
       const roleLabel = modes.join('+');
       const lines = [
@@ -262,9 +268,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       ];
       if (participant) lines.push(`- 模型与客户端：model_id=${modelValue}，harness=${spec ? spec.harness : clientId}`);
       if (participant && taskValue) lines.push(`- 指定任务 ID：${taskValue}`);
-      if (participant && useWizard) lines.push('使用向导注册的 MCP，设备凭据由本机自动读取。');
+      if (participant && useWizard) lines.push('使用安装向导注册的 MCP；设备凭据由向导签发并保存在本机，客户端自动读取。');
       if (participant && !useWizard) {
-        lines.push('', '只使用已注册的 ProofMesh MCP 工具。工具缺失或认证失败时，请成员在本机审核接入设置。PROOFMESH_TOKEN 由成员管理。');
+        lines.push('', '只使用已注册的 ProofMesh MCP 工具。工具缺失或认证失败时，请核对客户端的 MCP 与设备凭据配置。PROOFMESH_TOKEN 只保存在本机，不要写进对话或命令历史。');
       }
       if (planner || proving) {
         lines.push(
@@ -286,13 +292,19 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           '用 publish_exploration 写进展与交接；在配额内用 check_exploration 或 submit_exploration_candidate 提交拆解候选，候选由人类或授权 Planner 审批。',
         );
       }
-      if (verifier && !onInstallerHost) {
+      if (verifier) {
         lines.push(
-          `在运行 Worker 的 Linux 环境设置 ${usingInvite ? 'PROOFMESH_INVITE_TOKEN' : 'PROOFMESH_TOKEN'}，执行 Worker 命令。用成员令牌检查 ${url}/api/health 中的身份和 ${url}/api/verifiers 中的 Worker 心跳。`,
-          '纯 Verifier 通过邀请取得 draft_verifier 时默认仅限本人草稿；要贡献共享算力，请管理员在成员令牌列表设为可信算力，再用 --no-only-own 重启 Worker。',
+          '',
+          '【Verifier 容器部署（三步，不要跑本机安装向导）】',
+          `1. 生成设备令牌（客户端只做这一步）：proofmesh-client worker enroll --host ${url} --name proofmesh-verifier --role draft_verifier --token-out token.txt`,
+          `2. 下载 client 仓 deploy/verifier 的 compose.yml 与 .env.example，把 token.txt 的内容填进 .env 的 PROOFMESH_TOKEN、把 ${url} 填进 PROOFMESH_URL；PROOFMESH_WORKER_ID 与 --name 保持一致。说明见 ${VERIFIER_DEPLOY_URL}`,
+          '3. 在该目录执行 docker compose up -d；docker compose ps 的 STATUS 出现 (healthy) 即就绪。镜像已含 Worker、Lean 与 Mathlib，本机不需要 Lean。',
+          '上面的三步是当前 Verifier 部署方式；旧文档里的 python3 -m proofmesh.cli verifier-worker 直接部署命令已不再使用。',
+          `用成员令牌检查 ${url}/api/health 中的身份，以及 ${url}/api/verifiers 里该 worker 的心跳。`,
+          '默认 draft_verifier 只接本人草稿；贡献团队算力需要可信算力角色，并在 .env 把 PROOFMESH_WORKER_FLAGS 设为 --admission。',
         );
       }
-      if (useWizard) lines.unshift(prompt, '');
+      if (participant && useWizard) lines.unshift(prompt, '');
       const agentPrompt = participant && !modelValue ? '' : lines.join('\n');
 
       const adminCommand = `proofmesh init-tokens ${roleList
@@ -339,8 +351,6 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     member,
     model,
     task,
-    credential,
-    onlyOwn,
     attachSlot,
     base,
     installerOrigin,
@@ -377,8 +387,6 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       });
       setCode('');
       setRedeemed(result);
-      setCredential('invite');
-      history.replaceState({ ...(history.state || {}), workerCredential: 'invite' }, '');
       const modes: string[] = [];
       if (result.roles.includes('planner')) modes.push('planner');
       if (result.roles.includes('prover') || modes.includes('planner')) {
@@ -443,9 +451,14 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           )}
           {remoteVerifier && (
             <p className="note" id="verifier-install-guide">
-              Verifier 默认只接本人草稿。只加入 Verifier 的成员没有提交草稿的权限，Worker 在线也可能无单。
-              Host 开启共享草稿准入且 Worker 通过准入后，可接同一基线的团队草稿。
-              正式作业需要管理员授予可信算力，并将 Worker 配置为团队共享。
+              Verifier 用容器部署，三步：<code>proofmesh-client worker enroll</code> 生成设备令牌 → 把令牌填进 client 仓{' '}
+              <code>deploy/verifier/.env</code> → <code>docker compose up -d</code>。参与者镜像已含 Worker、Lean 与 Mathlib，本机不需要安装
+              Lean。部署说明见{' '}
+              <a href={VERIFIER_DEPLOY_URL} target="_blank" rel="noreferrer">
+                deploy/verifier/README.md
+              </a>
+              。默认 draft_verifier 只接本人草稿；贡献团队算力需要可信算力角色与{' '}
+              <code>PROOFMESH_WORKER_FLAGS=--admission</code>。
             </p>
           )}
           <div className="row">
@@ -529,7 +542,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
                   disabled={!remoteVerifier}
                   onChange={(event) => setRedeemRoles((current) => ({ ...current, verifier: event.target.checked }))}
                 />{' '}
-                {remoteVerifier ? 'Verifier（贡献 Lean 算力）' : 'Verifier（当前 Host 使用本机验证）'}
+                {remoteVerifier ? 'Verifier（贡献 Lean 算力）' : 'Verifier（团队远程验证池）'}
               </label>
               <label hidden={scope === 'prover'}>
                 <input
@@ -551,7 +564,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           <article id="redeem-result" className="verified" hidden={!redeemed}>
             <strong>此令牌仅展示一次，请立即保存到本机环境变量 PROOFMESH_TOKEN，切勿发到群里。</strong>
             <p id="redeem-verifier-scope" hidden={!(redeemed?.roles.length === 1 && redeemed.roles[0] === 'draft_verifier')}>
-              本次签发的纯 Verifier 令牌仅可验证本人草稿，且无法自行提交草稿。Worker 即使在线，也可能一直没有作业。正式作业需管理员授予可信算力，再以 <code>--no-only-own</code> 启用团队共享。若 Host 已启用共享草稿准入，可用 <code>--no-only-own --admission shared</code> 通过准入后验证同一基线的团队草稿。
+              本次签发的纯 Verifier 令牌只带 draft_verifier 角色，验证本人草稿，且无法自行提交草稿；Worker 即使在线，也可能一直没有作业。容器部署先用 <code>proofmesh-client worker enroll</code> 生成设备令牌，本页这一枚成员令牌用于核对身份与 Worker 心跳。贡献团队算力需要可信算力角色，并在 <code>deploy/verifier/.env</code> 把 <code>PROOFMESH_WORKER_FLAGS</code> 设为 <code>--admission</code>。
             </p>
             <pre id="redeem-token">{redeemed?.token ?? ''}</pre>
             <CopyButton value={redeemed?.token ?? ''} label="已复制个人令牌">
@@ -750,7 +763,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
       <section className="client-setup">
         <h2>角色与开工提示词</h2>
-        <p>领取后核对角色和成员 ID。Prover、Researcher 和 Planner 选择客户端并填实际模型名，Verifier 按下方命令启动验证节点。</p>
+        <p>领取后核对角色和成员 ID。Prover、Researcher 和 Planner 选择客户端并填实际模型名；Verifier 用 compose 三步部署容器验证节点，不跑本机安装向导。</p>
         <div className="invite-fields" id="invite-fields">
           <label>
             Host 基址
@@ -825,29 +838,10 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
               onChange={(event) => setTask(event.target.value)}
             />
           </label>
-          <label id="worker-credential-field" hidden={onInstallerHost || !verifierSelected}>
-            Worker 凭据
-            <select
-              id="worker-credential"
-              value={credential}
-              onChange={(event) => setCredential(event.target.value === 'invite' ? 'invite' : 'static')}
-            >
-              <option value="static">静态令牌（PROOFMESH_TOKEN）</option>
-              <option value="invite">邀请兑换令牌（PROOFMESH_INVITE_TOKEN）</option>
-            </select>
-          </label>
-          <label id="own-field" hidden={onInstallerHost || !verifierSelected}>
-            <input
-              type="checkbox"
-              id="invite-own"
-              checked={onlyOwn}
-              onChange={(event) => setOnlyOwn(event.target.checked)}
-            />{' '}
-            仅验证本人作业 (--only-own)，未勾选时沿用本机配置
-          </label>
         </div>
         <p className="note" id="manual-token-note" hidden={built.manualTokenNoteHidden}>
-          将个人令牌放入客户端环境变量 <code>$PROOFMESH_TOKEN</code>。在实际运行 Worker 的 Linux/WSL 环境中设置所选来源的令牌。
+          将个人令牌放入客户端环境变量 <code>$PROOFMESH_TOKEN</code>。Verifier 的容器用{' '}
+          <code>proofmesh-client worker enroll</code> 生成的设备令牌，不需要这枚成员令牌。
         </p>
         <output id="invite-error">{built.error}</output>
       </section>
@@ -944,7 +938,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           </CopyButton>
         </div>
         <p>
-          以下命令适用于 macOS / Linux / WSL 的 POSIX shell，可由有本机权限的接入 Agent 配置。Windows 用户如看到「Windows 接入命令」，请在 cmd.exe 中执行。配置类客户端需合并下方配置片段；使用 stdio 的客户端还需先安装代理。
+          以下命令适用于 macOS / Linux / WSL 的 POSIX shell，可由有本机权限的接入 Agent 配置。Windows 用户如看到「Windows 接入命令」，请在 cmd.exe 中执行。配置类客户端需合并下方配置片段；使用 stdio 的客户端还需先安装代理。选择 Verifier 时，命令里还会给出 compose 三步部署，需要 Docker Compose（镜像自带 Worker、Lean 与 Mathlib）。
         </p>
         <pre id="join-command">{built.joinCommand}</pre>
       </section>
@@ -955,7 +949,10 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
             复制命令
           </CopyButton>
         </div>
-        <p className="note">已代入当前页面选定的 Host 地址；直接在 cmd.exe 中执行。</p>
+        <p className="note">
+          已代入当前页面选定的 Host 地址；直接在 cmd.exe 中执行。
+          {verifierSelected && ' Verifier 的容器部署三步在「一步接入命令」里，需在 WSL 或带 Docker 的 Linux 终端执行。'}
+        </p>
         <pre id="windows-command">{built.windowsCommand}</pre>
       </section>
 
