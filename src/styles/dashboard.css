@@ -2358,12 +2358,22 @@ th {
   gap: 3px;
 }
 .proof-node {
+  /* 状态色竖条宽度。它不参与缩进阶梯，超过缩进上限后用来抵消父级竖条的偏移（issue #69）。 */
+  --node-rail: 4px;
   position: relative;
-  margin: 0 0 0 calc(var(--depth) * var(--indent));
+  /* 本级的缩进格数由 NodeCard 写成行内 --indent-step（0 或 1）：嵌套 <details> 的层级
+     本身已经提供容器缩进，若再叠加 depth × indent 就变成平方增长，把深层命题挤到
+     面板右缘；封顶后 step 恒为 0，物理缩进不再增加（issue #69）。 */
+  margin: 0;
+  margin-inline-start: calc(var(--indent-step, 0) * var(--indent));
   background: var(--panel);
   border: 0;
-  border-inline-start: 4px solid var(--field-border);
+  border-inline-start: var(--node-rail) solid var(--field-border);
   border-radius: 0;
+}
+/* 超过 NODE_INDENT_CAP 的层级只抵消父级竖条，左缘与上一级对齐（issue #69）。 */
+.proof-node.is-indent-capped {
+  margin-inline-start: calc(-1 * var(--node-rail));
 }
 .proof-node[data-status="OPEN"] { border-inline-start-color: var(--accent); }
 .proof-node[data-status="DECOMPOSED"] { border-inline-start-color: var(--chart-one); }
@@ -2380,6 +2390,10 @@ th {
   height: 1.65rem;
   border-inline-start: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+/* 封顶层级已与父卡片左缘对齐，拐角会画到父卡片外面，因此不再绘制（issue #69）。 */
+.proof-node.is-indent-capped::before {
+  display: none;
 }
 .proof-node > summary {
   position: relative;
@@ -2487,6 +2501,26 @@ th {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 超过缩进上限后的非几何层级提示：可见的 +N 表示比上限深几级，很淡（issue #69）。 */
+.node-depth-marker {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  opacity: 0.62;
+}
+/* 同一标记里给读屏的完整文案，例如「超出缩进上限 3 级（第 7 级）」。 */
+.node-depth-marker .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .node-lease {
   display: none;
   align-items: center;
@@ -2527,11 +2561,18 @@ th {
   display: none;
 }
 .node-body {
-  padding: 2px 20px 18px;
+  /* 左右留白改由正文自己承担（见下一条规则）：嵌套子卡片不再吃到这里的内边距，
+     否则每深一级除了缩进阶梯还会再多缩进 20px（issue #69）。 */
+  padding: 2px 0 18px;
   overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+/* 正文（Lean 代码块、证据、行内控件）与 summary 文案对齐；嵌套的 .proof-node 不在此列，
+   它只靠自身 margin-inline-start 走缩进阶梯。 */
+.node-body > :not(.proof-node) {
+  margin-inline: 20px;
 }
 .node-guidance {
   white-space: pre-wrap;
@@ -4053,7 +4094,11 @@ th {
     margin-inline-end: 6px;
   }
   .node-body {
-    padding: 0 12px 12px;
+    /* 窄屏同样把左右留白交给正文，避免嵌套子卡片逐级多缩进（issue #69）。 */
+    padding: 0 0 12px;
+  }
+  .node-body > :not(.proof-node) {
+    margin-inline: 12px;
   }
   .lean-code,
   .node-body .node-statement {

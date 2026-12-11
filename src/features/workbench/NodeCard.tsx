@@ -42,6 +42,29 @@ const HYPOTHESIS_LABELS: Record<string, string> = {
   weakened: '弱化父级条件',
 };
 
+/**
+ * 命题树的最大缩进级数（issue #69「限制最大缩进」，只做这一个维度）。
+ *
+ * 深度 → 缩进的阶梯只走到这一级：第 1…NODE_INDENT_CAP 级每级各占一格 `--indent`，
+ * 更深的层级不再增加物理缩进（否则深层命题的卡片会被挤到面板右缘），改用
+ * 非几何的「+N」层级提示来区分深度。
+ *
+ * 取 4 的理由：工作台面板宽度下，4 格缩进（4 × ≤1.4rem）之后深层命题卡片仍保留
+ * 约七成可读宽度，够放 Lean 代码块与证据；而常见的「命题 → 子命题 → 引理 → 情形」
+ * 四层链若在 3 级就封顶会被压平，所以取 4 而不是 3。
+ */
+export const NODE_INDENT_CAP = 4;
+
+/** 该深度实际占用的缩进格数（0…NODE_INDENT_CAP）；封顶后恒为 NODE_INDENT_CAP。 */
+export function nodeIndentLevel(depth: number): number {
+  return Math.min(Math.max(depth, 0), NODE_INDENT_CAP);
+}
+
+/** 该级相对父级还要追加的缩进格数：封顶后固定为 0，物理缩进不再增加。 */
+export function nodeIndentStep(depth: number): 0 | 1 {
+  return depth > 0 && depth <= NODE_INDENT_CAP ? 1 : 0;
+}
+
 export interface NodeCardProps {
   node: NodeRow;
   depth: number;
@@ -72,6 +95,8 @@ export function NodeCard({
   const api = useApi();
   const { toast, prompt, confirm, setStatus } = useUI();
   const [busy, setBusy] = useState(false);
+  const indentLevel = nodeIndentLevel(depth);
+  const indentCapped = depth > NODE_INDENT_CAP;
 
   const leaseRemaining = node.lease_expires_at
     ? Math.max(0, Math.ceil(node.lease_expires_at - nowSeconds))
@@ -175,11 +200,12 @@ export function NodeCard({
 
   return (
     <details
-      className={`proof-node${activeLease ? ' in-proof' : ''}`}
+      className={`proof-node${activeLease ? ' in-proof' : ''}${indentCapped ? ' is-indent-capped' : ''}`}
       data-id={node.node_id}
       data-status={node.status}
       data-depth={String(depth)}
-      style={{ ['--depth' as string]: Math.min(depth, 6) }}
+      data-indent-level={String(indentLevel)}
+      style={{ ['--indent-step' as string]: nodeIndentStep(depth) }}
       open={depth === 0}
       hidden={!visible}
       ref={(element) => registerRef(node.node_id, element)}
@@ -220,6 +246,15 @@ export function NodeCard({
           ) : null}
           {depth ? (
             <span className="node-meta-item node-parent-ref">{`父节点 ${node.parent_node_id}`}</span>
+          ) : null}
+          {indentCapped ? (
+            <span
+              className="node-meta-item node-depth-marker"
+              title={`第 ${depth} 级：缩进已在第 ${NODE_INDENT_CAP} 级封顶`}
+            >
+              <span aria-hidden="true">{`+${depth - NODE_INDENT_CAP}`}</span>
+              <span className="visually-hidden">{`超出缩进上限 ${depth - NODE_INDENT_CAP} 级（第 ${depth} 级）`}</span>
+            </span>
           ) : null}
           {activeLease && node.claimed_by ? (
             <span className="node-lease" title={`证明中 · ${node.claimed_by}`}>
