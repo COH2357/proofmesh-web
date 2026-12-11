@@ -69,6 +69,7 @@ export const paths = {
   adminGithub: () => '/api/admin/github',
   adminAdoptCandidate: (workId: string, candidateId: number) =>
     `/api/admin/explorations/${encodeURIComponent(workId)}/candidates/${candidateId}/adopt`,
+  runtime: () => '/api/runtime',
   githubSession: () => '/auth/github/session',
   githubLogout: () => '/auth/github/logout',
   githubStart: () => '/auth/github/start',
@@ -111,6 +112,7 @@ export const reads = {
   tokens: (api: Reader) => api.get<TokenRecord[]>(paths.adminTokens()),
   adminOverview: (api: Reader) => api.get<Json>(paths.adminOverview()),
   adminGithub: (api: Reader) => api.get<Json>(paths.adminGithub()),
+  runtime: (api: Reader) => api.get<{ github_login?: boolean }>(paths.runtime()),
   githubSession: (api: Reader) => api.get<GithubSession>(paths.githubSession()),
 };
 

@@ -136,7 +136,8 @@ async function resolveBootstrap(client: ApiClient): Promise<BootstrapResponse> {
   }
   /* Older Hosts (and every Host before this contract) answer 401 for unknown
      /api/* paths, so derive the deployment facts from public reads instead. */
-  const [session, catalog, snapshot] = await Promise.all([
+  const [hostRuntime, session, catalog, snapshot] = await Promise.all([
+    reads.runtime(client).catch(() => null),
     reads.githubSession(client).catch(() => null),
     reads.modelTiers(client).catch(() => null),
     reads.clusterLive(client, true).catch(() => null),
@@ -146,7 +147,7 @@ async function resolveBootstrap(client: ApiClient): Promise<BootstrapResponse> {
   const runtime = (snapshot as { runtime?: { version?: string } } | null)?.runtime;
   return {
     ...BOOTSTRAP_DEFAULTS,
-    github_enabled: Boolean(session?.login),
+    github_enabled: hostRuntime?.github_login ?? (session !== null),
     github_username: session?.login ?? null,
     github_bound: Boolean(session?.bound),
     remote_verifier: (verifiers?.verifier_mode ?? verifiers?.mode) === 'remote',
