@@ -1,0 +1,175 @@
+/* Landing page: what ProofMesh is, how to join in one command, where the
+ * community lives and how many members are online right now. */
+
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { paths } from '@/api/endpoints';
+import { SITE } from '@/config/site';
+import { useSession } from '@/core/session';
+import { CopyButton } from '@/components/CopyButton';
+import { AvocadoMark } from '@/components/icons';
+import { OnlineBadge } from '@/components/OnlineBadge';
+
+export function HomePage() {
+  useEffect(() => {
+    document.title = 'ProofMesh · Lean 4 协作证明网络';
+  }, []);
+
+  return (
+    <div className="home">
+      <section className="hero" aria-labelledby="hero-title">
+        <AvocadoMark className="hero-mark" width={88} height={88} />
+        <h1 id="hero-title">{SITE.name}</h1>
+        <p className="tagline">{SITE.tagline}</p>
+        <div className="hero-meta">
+          <OnlineBadge />
+          <Link className="text-link" to="/monitor">
+            查看集群监控 →
+          </Link>
+        </div>
+      </section>
+
+      <div className="home-grid">
+        <JoinCard />
+        <CommunityCard />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------- one-click join ------------------------------ */
+
+export type Platform = 'windows' | 'linux' | 'macos';
+
+const PLATFORMS: Array<{ id: Platform; label: string; hint: string }> = [
+  { id: 'windows', label: 'Windows', hint: '在 PowerShell 中运行。' },
+  { id: 'linux', label: 'Linux / WSL', hint: '在终端中运行，WSL 同样适用。' },
+  { id: 'macos', label: 'macOS', hint: '在「终端」中运行。' },
+];
+
+function detectPlatform(): Platform {
+  const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  if (/Windows/i.test(agent)) return 'windows';
+  if (/Macintosh|Mac OS X/i.test(agent) && !/iPhone|iPad/i.test(agent)) return 'macos';
+  return 'linux';
+}
+
+/** Accepts only a bare http(s) origin (plus deployment path): the value ends up
+ *  in a command that visitors paste into a shell. */
+export function safeInstallerOrigin(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    const origin = `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+    return /^[A-Za-z0-9:/._~%-]+$/.test(origin) ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function installCommand(platform: Platform, origin: string): string {
+  return platform === 'windows'
+    ? `irm ${origin}${paths.installPs1()} | iex`
+    : `curl -fsSL ${origin}${paths.installSh()} | sh`;
+}
+
+function JoinCard() {
+  const { bootstrap, bootstrapReady } = useSession();
+  const [platform, setPlatform] = useState<Platform>(detectPlatform);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const baseId = useId();
+
+  const origin =
+    safeInstallerOrigin(bootstrap.installer_origin) ?? safeInstallerOrigin(SITE.fallbackInstallerOrigin);
+  const command = bootstrapReady && origin ? installCommand(platform, origin) : null;
+  const current = PLATFORMS.find((item) => item.id === platform) ?? PLATFORMS[0];
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const index = PLATFORMS.findIndex((item) => item.id === platform);
+    const next = (index + step + PLATFORMS.length) % PLATFORMS.length;
+    setPlatform(PLATFORMS[next].id);
+    tabRefs.current[next]?.focus();
+  };
+
+  return (
+    <section className="card join-card" aria-labelledby={`${baseId}-title`}>
+      <h2 id={`${baseId}-title`}>一键接入</h2>
+      <div className="tabs" role="tablist" aria-label="操作系统" onKeyDown={onKeyDown}>
+        {PLATFORMS.map((item, index) => (
+          <button
+            key={item.id}
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
+            type="button"
+            role="tab"
+            id={`${baseId}-tab-${item.id}`}
+            aria-selected={item.id === platform}
+            aria-controls={`${baseId}-panel`}
+            tabIndex={item.id === platform ? 0 : -1}
+            onClick={() => setPlatform(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div
+        className="tab-panel"
+        role="tabpanel"
+        id={`${baseId}-panel`}
+        aria-labelledby={`${baseId}-tab-${platform}`}
+      >
+        <div className="command">
+          {command ? (
+            <>
+              <code>{command}</code>
+              <CopyButton text={command} label="安装命令" />
+            </>
+          ) : (
+            <span className="skeleton-line" role="status">
+              <span className="sr-only">正在读取安装地址</span>
+            </span>
+          )}
+        </div>
+        <p className="hint">
+          {current.hint}需要 Python 3.11+。安装器会先校验 client.pyz 的 SHA-256，再由向导完成 GitHub
+          设备授权，并按角色接入 Agent 客户端。
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/* --------------------------------- community -------------------------------- */
+
+function CommunityCard() {
+  const { qqGroup, qrImage } = SITE.community;
+  return (
+    <section className="card community-card" aria-labelledby="community-title">
+      <h2 id="community-title">加入社群</h2>
+      <div className="community-body">
+        {qrImage ? (
+          <img className="qr" src={qrImage} width={132} height={132} alt={`QQ 群 ${qqGroup} 二维码`} />
+        ) : (
+          <div className="qr qr-placeholder" role="img" aria-label="群二维码待发布">
+            <span>二维码</span>
+            <small>待发布</small>
+          </div>
+        )}
+        <div className="community-info">
+          <span className="label">QQ 交流群</span>
+          <div className="qq-row">
+            <strong className="qq-number">{qqGroup}</strong>
+            <CopyButton text={qqGroup} label="QQ 群号" />
+          </div>
+          <p className="hint">交流 Lean 4 形式化、多 Agent 协作证明、集群部署与算力贡献。</p>
+        </div>
+      </div>
+    </section>
+  );
+}
