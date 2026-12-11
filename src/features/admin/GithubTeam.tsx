@@ -6,6 +6,7 @@ import { errorMessage } from '@/api/client';
 import { commands } from '@/api/endpoints';
 import { useUI } from '@/core/ui';
 import { DataTable } from '@/components/Pager';
+import { MemberIdSearch } from '@/components/MemberIdSearch';
 import { formatTimestamp } from '@/core/format';
 import type { GithubBinding, GithubReport } from './types';
 
@@ -91,6 +92,7 @@ export function GithubTeam({ report, onChanged }: { report: GithubReport; onChan
   const { toast, confirm, setStatus } = useUI();
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
 
   const post = async (body: Record<string, unknown>, success: string) => {
     try {
@@ -123,6 +125,10 @@ export function GithubTeam({ report, onChanged }: { report: GithubReport; onChan
   );
 
   const bindings = new Map(report.members.map((member) => [member.member_id, member]));
+  const memberTerm = memberSearch.trim().toLowerCase();
+  const filteredMembers = memberTerm
+    ? report.members.filter((member) => member.member_id.toLowerCase().includes(memberTerm))
+    : report.members;
 
   return (
     <section id="github-team">
@@ -144,10 +150,13 @@ export function GithubTeam({ report, onChanged }: { report: GithubReport; onChan
         ])}
       />
       <h3>已绑定成员</h3>
+      <MemberIdSearch label="搜索已绑定成员" value={memberSearch} onChange={setMemberSearch} tableId="github-members" />
       <DataTable
+        resetKey={memberTerm}
+        empty={memberTerm ? <p role="status" className="note">未找到匹配的已绑定成员</p> : undefined}
         id="github-members"
         columns={['GitHub', '数字 ID', '成员', '角色', '操作']}
-        rows={report.members.map((member) => [
+        rows={filteredMembers.map((member) => [
           member.login,
           member.github_id,
           member.member_id,

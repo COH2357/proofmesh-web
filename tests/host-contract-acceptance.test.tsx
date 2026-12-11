@@ -15,7 +15,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiClient, ApiError } from '../src/api/client';
 import { paths } from '../src/api/endpoints';
@@ -806,6 +806,130 @@ describe('§4 member & GitHub account flows', () => {
 /* ========================================================================== */
 
 describe('§5 admin console error states & write controls', () => {
+  it('filters member tokens and finds one invite from either of its recorded redeemers', async () => {
+    localStorage.setItem(
+      `proofmesh_token_${encodeURIComponent(window.location.origin)}`,
+      JSON.stringify({ token: 'admin-token', expiresAt: Date.now() + 60_000 }),
+    );
+    window.__PROOFMESH_CONFIG__ = {
+      bootstrap: {
+        github_enabled: false,
+        github_bound: false,
+        installer_origin: null,
+        remote_verifier: false,
+        tokenless_workbench: false,
+        metacognition: false,
+      },
+    };
+    const posted: string[] = [];
+    const tokens = [
+      { token_id: 'tok-first', member_id: 'Anne', invite_id: 'shared', roles: ['verifier'], source: 'dynamic', active: true },
+      { token_id: 'tok-second', member_id: 'Paul', invite_id: 'shared', roles: ['prover'], source: 'dynamic', active: false },
+      { token_id: 'tok-old', member_id: 'Legacy', roles: ['prover'], source: 'dynamic', active: true },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (init?.method === 'POST') {
+        posted.push(path);
+        if (path === '/api/admin/tokens/tok-first/revoke') tokens[0].active = false;
+        return respond(200, { ok: true });
+      }
+      if (path === '/api/admin/tokens') return respond(200, tokens);
+      if (path === '/api/admin/invites') {
+        return respond(200, [
+          { invite_id: 'shared', role: 'prover', remaining: 2, created_by: 'issuer' },
+          { invite_id: 'unused', role: 'planner', remaining: 1, created_by: 'Anne' },
+        ]);
+      }
+      if (path === '/api/me/agents') return respond(200, { agents: [] });
+      return respond(200, { ok: true, role: 'admin', roles: ['admin'], member_id: 'admin', backend: 'mock', version: '2.15.0', tools_fingerprint: 'a', l1_sandbox: 'none', verifier_mode: 'local' });
+    }));
+    const { container } = render(
+      <UIProvider>
+        <SessionProvider>
+          <JoinView query={null} />
+        </SessionProvider>
+      </UIProvider>,
+    );
+    const inviteSearch = await screen.findByRole('searchbox', { name: '搜索兑换成员' });
+    const invites = within(container.querySelector<HTMLElement>('#admin-invites')!);
+    const memberTokens = within(container.querySelector<HTMLElement>('#admin-tokens')!);
+    await invites.findByText('shared');
+    await memberTokens.findByText('Anne');
+
+    for (const value of [' ANN ', 'auL']) {
+      fireEvent.change(inviteSearch, { target: { value } });
+      expect(invites.getByText('shared')).toBeVisible();
+      expect(invites.queryByText('unused')).toBeNull();
+    }
+    fireEvent.change(inviteSearch, { target: { value: 'Legacy' } });
+    expect(invites.getByRole('status')).toHaveTextContent('未找到匹配的已兑换邀请码');
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选（搜索兑换成员）' }));
+    expect(invites.getByText('unused')).toBeVisible();
+    expect(inviteSearch).toHaveFocus();
+
+    const tokenSearch = screen.getByRole('searchbox', { name: '搜索令牌成员' });
+    fireEvent.change(tokenSearch, { target: { value: ' ANN ' } });
+    expect(memberTokens.getByText('Anne')).toBeVisible();
+    expect(memberTokens.queryByText('Paul')).toBeNull();
+    fireEvent.click(memberTokens.getByRole('button', { name: '吊销' }));
+    await memberTokens.findByText('已失效');
+    expect(posted).toContain('/api/admin/tokens/tok-first/revoke');
+    expect(tokenSearch).toHaveValue(' ANN ');
+    expect(memberTokens.queryByText('Paul')).toBeNull();
+  });
+
+  it('resets bound-member pagination and keeps the selected member for row actions', async () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === '/api/admin/github' && init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      return respond(200, { ok: true });
+    }));
+    const report = {
+      requests: [],
+      members: Array.from({ length: 34 }, (_, id) => ({
+        login: `account-${id}`,
+        github_id: id + 1,
+        member_id: `Team${String(id).padStart(2, '0')}`,
+        roles: ['prover'],
+      })),
+      legacy: [],
+      audit: [],
+    };
+    const onChanged = vi.fn();
+    const renderTeam = () => (
+      <UIProvider>
+        <SessionProvider>
+          <GithubTeam report={{ ...report }} onChanged={onChanged} />
+        </SessionProvider>
+      </UIProvider>
+    );
+    const { rerender } = render(renderTeam());
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(screen.getByText('Team15')).toBeVisible();
+    expect(screen.queryByText('Team00')).toBeNull();
+
+    const search = screen.getByRole('searchbox', { name: '搜索已绑定成员' });
+    fireEvent.change(search, { target: { value: 'tEaM' } });
+    expect(screen.getByText('Team00')).toBeVisible();
+    expect(screen.queryByText('Team15')).toBeNull();
+    fireEvent.change(search, { target: { value: 'm16' } });
+    const row = screen.getByRole('row', { name: /Team16/ });
+    fireEvent.change(within(row).getByRole('combobox', { name: '成员角色' }), { target: { value: 'planner' } });
+    fireEvent.click(within(row).getByRole('button', { name: '保存角色' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '保存角色' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posted).toEqual([{ action: 'roles', github_id: 17, roles: ['planner'] }]);
+    rerender(renderTeam());
+    expect(search).toHaveValue('m16');
+    expect(screen.getByText('Team16')).toBeVisible();
+
+    fireEvent.change(search, { target: { value: 'absent' } });
+    expect(screen.getByText('未找到匹配的已绑定成员')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选（搜索已绑定成员）' }));
+    expect(screen.getByText('Team00')).toBeVisible();
+  });
+
   it('shows no-credential warning when GitHub is off and admin_credential_configured is false', () => {
     window.__PROOFMESH_CONFIG__ = {
       bootstrap: {

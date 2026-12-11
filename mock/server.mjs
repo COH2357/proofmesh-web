@@ -98,8 +98,8 @@ const STATE = {
   ],
   tokens: [
     { token_id: 'tok_static1', member_id: 'ada', roles: ['admin', 'planner'], active: true, source: 'static' },
-    { token_id: 'tok_dyn1', member_id: 'bob', roles: ['prover'], active: true, source: 'dynamic' },
-    { token_id: 'tok_dyn2', member_id: 'vera', roles: ['verifier'], active: true, source: 'dynamic' },
+    { token_id: 'tok_dyn1', member_id: 'bob', invite_id: 'inv_alpha01', roles: ['prover'], active: true, source: 'dynamic' },
+    { token_id: 'tok_dyn2', member_id: 'vera', invite_id: 'inv_alpha01', roles: ['verifier'], active: true, source: 'dynamic' },
   ],
   siteNotices: [
     { id: 1, body: '演示模式：本页面由独立的 Mock Host API 驱动，不连接真实 Engine。', level: 'info' },
@@ -931,7 +931,8 @@ function route(request, response, url, body) {
   if (path === '/api/invites/redeem' && request.method === 'POST') {
     const token = `pm_invite_${Math.random().toString(36).slice(2, 12)}`;
     const roles = Array.isArray(body.roles) && body.roles.length ? body.roles : ['prover'];
-    STATE.tokens.push({ token_id: `tok_${Date.now()}`, member_id: body.member_id || 'new-member', roles, active: true, source: 'dynamic' });
+    const invite = STATE.invites.find((entry) => entry.invite_id === body.code);
+    STATE.tokens.push({ token_id: `tok_${Date.now()}`, member_id: body.member_id || 'new-member', invite_id: invite?.invite_id ?? null, roles, active: true, source: 'dynamic' });
     return json(response, 200, {
       token,
       member_id: body.member_id || 'new-member',
@@ -965,7 +966,9 @@ function route(request, response, url, body) {
     const group = parts[3];
     const id = decodeURIComponent(parts[4]);
     const action = parts[5];
-    const item = (group === 'invites' ? STATE.invites : STATE.tokens).find((entry) => (entry.invite_id || entry.token_id) === id);
+    const item = group === 'invites'
+      ? STATE.invites.find((entry) => entry.invite_id === id)
+      : STATE.tokens.find((entry) => entry.token_id === id);
     if (action === 'revoke' && item) {
       if (group === 'invites') item.remaining = 0;
       else item.active = false;

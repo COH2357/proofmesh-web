@@ -59,6 +59,7 @@ export interface AdminInvite {
 export interface AdminToken {
   token_id: string;
   member_id: string;
+  invite_id?: string | null;
   roles: string[];
   active: boolean;
   source: string;

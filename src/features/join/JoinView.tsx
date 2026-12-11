@@ -16,6 +16,7 @@ import { useQuery } from '@/core/hooks';
 import { POLL_INTERVAL_MS } from '@/api/config';
 import { Badge, CopyButton, useCopy } from '@/components/Tile';
 import { DataTable } from '@/components/Pager';
+import { MemberIdSearch } from '@/components/MemberIdSearch';
 import { formatTimestamp } from '@/core/format';
 import { CLIENT_ADAPTERS } from './clients.generated';
 import { joinPrompt } from './prompts.generated';
@@ -97,6 +98,8 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const [createNote, setCreateNote] = useState('');
   const [createError, setCreateError] = useState('');
   const [created, setCreated] = useState<CreateInviteResult | null>(null);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [tokenSearch, setTokenSearch] = useState('');
 
   const isAdminPanel = Boolean(health && (health.role === 'admin' || (health.role === 'planner' && health.member_id === null)));
   const agentsPanel = Boolean(
@@ -140,6 +143,20 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     initialData: [],
     fetcher: () => reads.tokens(api) as Promise<unknown> as Promise<AdminToken[]>,
   });
+  const invites = invitesQuery.data ?? [];
+  const tokens = tokensQuery.data ?? [];
+  const inviteTerm = inviteSearch.trim().toLowerCase();
+  const tokenTerm = tokenSearch.trim().toLowerCase();
+  const matchingInvites = inviteTerm
+    ? new Set(tokens
+        .filter((token) => token.invite_id && token.member_id?.toLowerCase().includes(inviteTerm))
+        .map((token) => token.invite_id))
+    : null;
+  const filteredInvites = matchingInvites ? invites.filter((invite) => matchingInvites.has(invite.invite_id)) : invites;
+  const filteredTokens = tokenTerm
+    ? tokens.filter((token) => token.member_id?.toLowerCase().includes(tokenTerm))
+    : tokens;
+
   const agentsQuery = useQuery<AgentsReport>({
     key: `agents:${session.authEpoch}:${agentsPanel ? 'on' : 'off'}`,
     interval: POLL_INTERVAL_MS,
@@ -672,10 +689,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           </CopyButton>
         </article>
         <h3>已发邀请码</h3>
+        <MemberIdSearch label="搜索兑换成员" value={inviteSearch} onChange={setInviteSearch} tableId="admin-invites" />
         <DataTable
           id="admin-invites"
           columns={['邀请码', '角色', '剩余', '到期', '备注', '操作']}
-          rows={(invitesQuery.data ?? []).map((invite) => [
+          resetKey={inviteTerm}
+          empty={inviteTerm ? <p role="status" className="note">未找到匹配的已兑换邀请码</p> : undefined}
+          rows={filteredInvites.map((invite) => [
             invite.invite_id,
             (invite.roles || [invite.role]).join('+'),
             String(invite.remaining),
@@ -699,10 +719,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           ])}
         />
         <h3>成员令牌列表</h3>
+        <MemberIdSearch label="搜索令牌成员" value={tokenSearch} onChange={setTokenSearch} tableId="admin-tokens" />
         <DataTable
+          resetKey={tokenTerm}
+          empty={tokenTerm ? <p role="status" className="note">未找到匹配的成员令牌</p> : undefined}
           id="admin-tokens"
           columns={['成员', '角色', '状态', '来源', '操作']}
-          rows={(tokensQuery.data ?? []).map((token) => [
+          rows={filteredTokens.map((token) => [
             token.member_id,
             (token.roles || []).join('+'),
             token.active ? '有效' : '已失效',

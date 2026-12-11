@@ -346,6 +346,8 @@ describe('admin surface', () => {
     assert.equal(redeemed.status, 200);
     assert.ok(redeemed.body.token);
     assert.deepEqual(redeemed.body.roles, ['prover']);
+    const tokens = await get('/api/admin/tokens');
+    assert.equal(tokens.body.find((token) => token.member_id === 'zoe')?.invite_id, 'inv_alpha01');
   });
 
   it('manages parallel agents', async () => {
