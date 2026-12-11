@@ -4,14 +4,14 @@
  * components.
  */
 
+import qqGroupQr from '@/assets/qq-group-qr.png';
+
 export interface CommunityConfig {
-  /** Official QQ group. Source: ProofMesh-org/ProofMesh README「联系我们与支持」. */
+  /** Official QQ group (ProofMesh-org/ProofMesh README「联系我们与支持」). */
   qqGroup: string;
-  /**
-   * Same-origin path of the group QR image, e.g. '/community/qq-group.png'
-   * (the deployment CSP only allows `img-src 'self' data:`). `null` renders a
-   * visible placeholder until an official QR code is published.
-   */
+  /** Join link encoded in the official group QR card. */
+  qqJoinUrl: string | null;
+  /** Bundled QR image (same origin, as the deployment CSP requires); `null` shows a placeholder. */
   qrImage: string | null;
 }
 
@@ -27,6 +27,7 @@ export const SITE = {
   repository: 'https://github.com/ProofMesh-org/ProofMesh',
   community: {
     qqGroup: '839963861',
-    qrImage: null,
+    qqJoinUrl: 'https://qm.qq.com/q/QOqRXRIByy',
+    qrImage: qqGroupQr,
   } satisfies CommunityConfig as CommunityConfig,
 } as const;

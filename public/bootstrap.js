@@ -7,7 +7,7 @@
 try {
   if (document.cookie.split('; ').includes('proofmesh_theme=light')) {
     document.documentElement.dataset.theme = 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#f5f7ea');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#f6f3ea');
   }
 } catch (_) {
   /* Browser privacy settings can disable cookies. */

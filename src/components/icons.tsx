@@ -1,7 +1,8 @@
-/* Inline SVG icons. All decorative: callers label the surrounding control.
- * The GitHub mark is from GitHub Octicons (MIT). */
+/* Brand logo and inline SVG icons. Icons are decorative: callers label the
+ * surrounding control. The GitHub mark is from GitHub Octicons (MIT). */
 
-import type { SVGProps } from 'react';
+import type { ImgHTMLAttributes, SVGProps } from 'react';
+import logoUrl from '@/assets/proofmesh-logo.png';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -11,19 +12,15 @@ const base = (props: IconProps): IconProps => ({
   ...props,
 });
 
-export function AvocadoMark(props: IconProps) {
+/** Official ProofMesh mark (the ProofMesh-org GitHub avatar). Decorative by default. */
+export function BrandLogo({ size = 28, ...props }: { size?: number } & ImgHTMLAttributes<HTMLImageElement>) {
+  return <img src={logoUrl} width={size} height={size} alt="" decoding="async" {...props} />;
+}
+
+export function ArrowIcon(props: IconProps) {
   return (
-    <svg viewBox="0 0 48 48" width="32" height="32" {...base(props)}>
-      <path
-        className="avocado-skin"
-        d="M24 3c-7 0-10.5 7-12 14.5C10.6 24.6 6 29 6 35c0 6.6 8 10 18 10s18-3.4 18-10c0-6-4.6-10.4-6-17.5C34.5 10 31 3 24 3z"
-      />
-      <path
-        className="avocado-flesh"
-        d="M24 7.5c-5.2 0-8 5.6-9.2 11.6-1.2 6-5.3 9.6-5.3 15 0 5 6.5 7.6 14.5 7.6s14.5-2.6 14.5-7.6c0-5.4-4.1-9-5.3-15C32 13.1 29.2 7.5 24 7.5z"
-      />
-      <circle className="avocado-pit" cx="24" cy="32" r="6.5" />
-      <circle className="avocado-shine" cx="21.8" cy="29.6" r="1.6" />
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" {...base(props)}>
+      <path d="M3 8h10M9 4l4 4-4 4" />
     </svg>
   );
 }

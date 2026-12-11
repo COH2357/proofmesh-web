@@ -32,9 +32,10 @@ describe('landing page', () => {
     renderAt('/');
 
     expect(screen.getByRole('heading', { level: 1, name: 'ProofMesh' })).toBeInTheDocument();
-    expect(screen.getByText(SITE.tagline)).toBeInTheDocument();
+    expect(document.querySelector('.tagline')).toHaveTextContent(SITE.tagline);
     expect(screen.getByText('839963861')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: '群二维码待发布' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'QQ 群 839963861 二维码' })).toHaveAttribute('src', SITE.community.qrImage);
+    expect(screen.getByRole('link', { name: '在 QQ 中打开' })).toHaveAttribute('href', 'https://qm.qq.com/q/QOqRXRIByy');
 
     const login = await screen.findByRole('link', { name: 'GitHub 登录' });
     expect(login).toHaveAttribute('href', '/auth/github/start');

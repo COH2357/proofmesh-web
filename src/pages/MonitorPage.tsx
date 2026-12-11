@@ -313,7 +313,11 @@ function RecentRuns({ runs }: { runs: LiveVerificationRun[] }) {
   return (
     <figure className="recent-runs">
       <figcaption>
-        最近 {runs.length} 次验证：通过 {passed} · 失败 {runs.length - passed}
+        <span>最近 {runs.length} 次验证</span>
+        <span className="run-legend">
+          <span data-ok="true">通过 {passed}</span>
+          <span data-ok="false">失败 {runs.length - passed}</span>
+        </span>
       </figcaption>
       <div className="run-strip" aria-hidden="true">
         {ordered.map((run, index) => {
@@ -334,17 +338,27 @@ function RecentRuns({ runs }: { runs: LiveVerificationRun[] }) {
 
 /* ---------------------------------- alerts ---------------------------------- */
 
+/* Fixed copy per Host alert code (pm-service live/snapshot.rs). The Host's own
+ * messages are never shown: several embed worker ids or member names. */
+const ALERT_LABELS: Record<string, string> = {
+  VERIFIER_QUORUM_CONFLICT: '部分正式检查的副本结果不一致，待复核',
+  MODULE_BUILD_PENDING: '验证作业正在等待依赖模块构建',
+  WORKER_OUTDATED: '部分验证节点有可用升级',
+  PENDING_REPLAN_PROPOSALS: '有重拆提案待审批',
+  VERIFIER_CAPACITY_EXHAUSTED: '部分验证档位暂无空闲槽位',
+  VERIFIER_BACKLOG: '验证作业积压，需要更多 Verifier',
+  EXPIRING_LEASES: '部分节点租约即将到期',
+};
+
 export function alertLabel(alert: LiveAlert, needsReplan?: number): string {
-  switch (alert.code) {
-    case 'WORKER_OUTDATED':
-      return '部分验证节点有可用升级';
-    case 'NEEDS_REPLAN':
-      return typeof needsReplan === 'number'
-        ? `${formatInteger(needsReplan)} 个节点等待 Planner 重规划`
-        : '有节点等待 Planner 重规划';
-    default:
-      return alert.code && /^[A-Z0-9_]+$/.test(alert.code) ? `集群提醒 ${alert.code}` : '集群提醒';
+  const code = alert.code ?? '';
+  if (code === 'NEEDS_REPLAN') {
+    return typeof needsReplan === 'number'
+      ? `${formatInteger(needsReplan)} 个节点等待 Planner 重规划`
+      : '有节点等待 Planner 重规划';
   }
+  if (ALERT_LABELS[code]) return ALERT_LABELS[code];
+  return /^[A-Z0-9_]+$/.test(code) ? `集群提醒 ${code}` : '集群提醒';
 }
 
 function AlertList({ alerts, needsReplan }: { alerts: LiveAlert[]; needsReplan?: number }) {

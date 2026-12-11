@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 export type Theme = 'light' | 'dark';
 
 const THEME_COOKIE = 'proofmesh_theme';
-const THEME_COLORS: Record<Theme, string> = { dark: '#0f130c', light: '#f5f7ea' };
+const THEME_COLORS: Record<Theme, string> = { dark: '#0b0e0a', light: '#f6f3ea' };
 
 function readTheme(): Theme {
   if (typeof document === 'undefined') return 'dark';

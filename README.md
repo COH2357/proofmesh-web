@@ -47,14 +47,16 @@ src/
   core/                  会话与 bootstrap 解析、useQuery 轮询、集群快照、主题、格式化
   components/            页头、复制按钮、在线人数徽章、图标
   pages/                 HomePage、MonitorPage、AccountPage
-  styles/global.css      牛油果配色（暗色默认，亮色可切换）
+  styles/global.css      牛油果配色（暗色默认，暖米白亮色可切换）
+  assets/                官方标志、QQ 群二维码
 mock/server.mjs          独立 Mock Host API
 tests/                   单元与页面测试 + mock 契约测试
 ```
 
 ## 配置
 
-- **社群**：`src/config/site.ts` 的 `community`。QQ 群号取自 ProofMesh 主仓 README「联系我们与支持」；二维码放到 `public/` 下并填写同源路径（部署 CSP 只允许 `img-src 'self' data:`），为 `null` 时显示占位。
+- **社群**：`src/config/site.ts` 的 `community`。QQ 群号取自 ProofMesh 主仓 README「联系我们与支持」；二维码 `src/assets/qq-group-qr.png` 裁自官方群名片（已校验可解码为 `qqJoinUrl`），随构建同源发布（部署 CSP 只允许 `img-src 'self' data:`）。
+- **品牌**：`src/assets/proofmesh-logo.png` 与 `public/favicon.png` 取自 ProofMesh-org 的 GitHub 官方头像。
 - **安装命令**：优先使用 Host 公布的安装器地址（bootstrap `installer_origin`，或 `/api/runtime.client_artifacts_hosted` 时的同源地址），否则使用 `fallbackInstallerOrigin`。
 - **运行时注入**：反向代理可覆盖 `/bootstrap.js`，注入 `window.__PROOFMESH_CONFIG__ = { api_base, bootstrap }`。
 

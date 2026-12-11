@@ -90,6 +90,7 @@ export function sampleSnapshot() {
     alerts: [
       { code: 'WORKER_OUTDATED', message: '验证节点可升级：DESKTOP-SECRET-4569e074', severity: 'info' },
       { code: 'NEEDS_REPLAN', message: '请 Planner 复查 8 个 NEEDS_REPLAN 节点', severity: 'warn' },
+      { code: 'EXPIRING_LEASES', message: '请及时续租或交接：secret-lease-gina', severity: 'info' },
     ],
   };
 }

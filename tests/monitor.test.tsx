@@ -42,7 +42,9 @@ describe('monitor page', () => {
     expect(within(verifiers).getByText('48.8%')).toBeInTheDocument();
     expect(within(verifiers).getByText('1 / 17')).toBeInTheDocument();
     expect(within(verifiers).getByRole('rowheader', { name: 'L1' })).toBeInTheDocument();
-    expect(within(verifiers).getByText('最近 2 次验证：通过 1 · 失败 1')).toBeInTheDocument();
+    expect(within(verifiers).getByText('最近 2 次验证')).toBeInTheDocument();
+    expect(within(verifiers).getByText('通过 1')).toBeInTheDocument();
+    expect(within(verifiers).getByText('失败 1')).toBeInTheDocument();
 
     const alerts = screen.getByRole('region', { name: '提醒' });
     expect(within(alerts).getByText('部分验证节点有可用升级')).toBeInTheDocument();
@@ -84,6 +86,7 @@ describe('monitor helpers', () => {
 
   it('labels alerts by code only', () => {
     expect(alertLabel({ code: 'NEEDS_REPLAN' })).toBe('有节点等待 Planner 重规划');
+    expect(alertLabel({ code: 'EXPIRING_LEASES' })).toBe('部分节点租约即将到期');
     expect(alertLabel({ code: 'CAPACITY_LOW' })).toBe('集群提醒 CAPACITY_LOW');
     expect(alertLabel({ code: '<script>' })).toBe('集群提醒');
     expect(alertLabel({})).toBe('集群提醒');

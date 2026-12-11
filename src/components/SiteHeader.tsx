@@ -5,13 +5,13 @@ import { Link, NavLink } from 'react-router-dom';
 import { paths } from '@/api/endpoints';
 import { useSession } from '@/core/session';
 import { useTheme } from '@/core/theme';
-import { AvocadoMark, GithubMark, MoonIcon, SunIcon } from './icons';
+import { BrandLogo, GithubMark, MoonIcon, SunIcon } from './icons';
 
 export function SiteHeader() {
   return (
     <header className="site-header">
       <Link className="brand" to="/" aria-label="ProofMesh 首页">
-        <AvocadoMark className="brand-mark" />
+        <BrandLogo className="brand-mark" />
         <span>ProofMesh</span>
       </Link>
       <nav className="site-nav" aria-label="主导航">
