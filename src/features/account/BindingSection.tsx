@@ -46,11 +46,18 @@ export function BindingSection({ account, onAccountUpdated, onRefresh }: Binding
   ) : null;
 
   if (unbound) {
+    const title = policy.open ? '选择成员身份' : '凭邀请码加入';
     return (
       <div className="split" aria-label="成员身份绑定">
-        <section className="card account-onboarding-card" aria-label={policy.open ? '选择成员身份' : '凭邀请码加入'}>
-          <h2>{policy.open ? '选择成员身份' : '凭邀请码加入'}</h2>
-          <p className="hint">{policy.open ? '普通身份可直接加入，新增 Planner 需要高级邀请码。' : '使用团队邀请码创建成员身份并绑定当前 GitHub 账号。'}</p>
+        <section className="card account-onboarding-card" aria-busy={!policy.ready} aria-labelledby="member-join-title">
+          <h2 id="member-join-title">{policy.ready ? title : '正在读取加入方式…'}</h2>
+          {policy.ready && (
+            <p className="hint">
+              {policy.open
+                ? '普通身份可直接加入，新增 Planner 需要高级邀请码。'
+                : '使用团队邀请码创建成员身份并绑定当前 GitHub 账号。'}
+            </p>
+          )}
           {form}
         </section>
 
