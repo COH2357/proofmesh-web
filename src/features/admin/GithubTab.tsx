@@ -435,6 +435,7 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
         </div>
         <DataTable
           rows={filteredMembers}
+          filterKey={needle}
           columns={memberColumns}
           rowKey={(row) => `${row.github_id}:${row.member_id}`}
           label="已绑定 GitHub 成员"

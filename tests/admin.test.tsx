@@ -502,11 +502,13 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
       expect(trustCall?.body).toEqual({ trusted: true });
     });
 
-    /* web#78 unified member_id search: case-insensitive + trimmed, filters BOTH invites & tokens */
-    const searchInput = screen.getByRole('searchbox', { name: '按成员 ID 搜索' });
+    const searchInput = screen.getByRole('searchbox', { name: '按成员 ID 搜索令牌' });
+    const inviteInput = screen.getByRole('searchbox', { name: '按兑换成员 ID 搜索邀请码' });
     fireEvent.change(searchInput, { target: { value: '  CHeN  ' } });
 
     const invitesRegion = screen.getByRole('region', { name: '邀请码列表' });
+    expect(within(invitesRegion).getByText('pmi_…ta02')).toBeInTheDocument();
+    fireEvent.change(inviteInput, { target: { value: ' ChE ' } });
     expect(within(invitesRegion).getByText('pmi_…ha01')).toBeInTheDocument();
     expect(within(invitesRegion).queryByText('pmi_…ta02')).not.toBeInTheDocument();
     expect(within(tokensRegion).getByText('chen')).toBeInTheDocument();
@@ -518,9 +520,12 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
     expect(within(tokensRegion).queryByText('eli')).not.toBeInTheDocument();
 
     /* Clear button clears filter AND returns focus to search input */
-    fireEvent.click(screen.getByRole('button', { name: '清空' }));
+    fireEvent.click(screen.getByRole('button', { name: '清空按成员 ID 搜索令牌' }));
     expect(searchInput).toHaveValue('');
     expect(searchInput).toHaveFocus();
+    expect(inviteInput).toHaveValue(' ChE ');
+    fireEvent.click(screen.getByRole('button', { name: '清空按兑换成员 ID 搜索邀请码' }));
+    expect(inviteInput).toHaveFocus();
     expect(within(invitesRegion).getByText('pmi_…ta02')).toBeInTheDocument();
 
     /* Revoke invite via confirm */

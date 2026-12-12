@@ -2,8 +2,7 @@
  *
  * Manages invite issuance/revocation (GET/POST /api/admin/invites, POST .../revoke)
  * and member tokens (GET /api/admin/tokens, POST .../trust, POST .../revoke).
- * A shared member_id search bar filters both tables simultaneously, returns focus on
- * clear, and preserves the active filter across data refreshes.
+ * Independent member filters persist across data refreshes.
  */
 
 import { useMemo, useRef, useState, type FormEvent } from 'react';
@@ -47,9 +46,8 @@ export function AccessTab() {
   const confirm = useConfirm();
   const toast = useToast();
 
-  /* Shared web#78 member_id filter across both tokens and invites. */
-  const [memberFilter, setMemberFilter] = useState('');
-  const filterInputRef = useRef<HTMLInputElement>(null);
+  const [tokenFilter, setTokenFilter] = useState('');
+  const [inviteFilter, setInviteFilter] = useState('');
 
   /* Invite creation form state. */
   const [inviteRole, setInviteRole] = useState('prover');
@@ -92,24 +90,15 @@ export function AccessTab() {
     return map;
   }, [tokens]);
 
-  const needle = memberFilter.trim().toLowerCase();
-
-  const filteredTokens = useMemo(() => {
-    if (!needle) return tokens;
-    return tokens.filter((token) => token.member_id.toLowerCase().includes(needle));
-  }, [tokens, needle]);
-
-  const filteredInvites = useMemo(() => {
-    if (!needle) return invites;
-    return invites.filter((invite) => {
-      const redeemers = redeemersByInvite.get(invite.invite_id) ?? [];
-      if (redeemers.some((member) => member.toLowerCase().includes(needle))) return true;
-      if (invite.invite_id.toLowerCase().includes(needle)) return true;
-      if ((invite.code_hint ?? '').toLowerCase().includes(needle)) return true;
-      if ((invite.note ?? '').toLowerCase().includes(needle)) return true;
-      return false;
-    });
-  }, [invites, redeemersByInvite, needle]);
+  const tokenNeedle = tokenFilter.trim().toLowerCase();
+  const inviteNeedle = inviteFilter.trim().toLowerCase();
+  const filteredTokens = tokens.filter((token) => token.member_id.toLowerCase().includes(tokenNeedle));
+  const filteredInvites = invites.filter((invite) => {
+    if (!inviteNeedle) return true;
+    const redeemers = redeemersByInvite.get(invite.invite_id) ?? [];
+    const fields = [...redeemers, invite.invite_id, invite.code_hint, invite.note];
+    return fields.some((value) => value?.toLowerCase().includes(inviteNeedle));
+  });
 
   const handleCreateInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -209,11 +198,6 @@ export function AccessTab() {
     } finally {
       setBusyTokenId(null);
     }
-  };
-
-  const clearFilter = () => {
-    setMemberFilter('');
-    filterInputRef.current?.focus();
   };
 
   const refreshAll = () => {
@@ -418,32 +402,10 @@ export function AccessTab() {
 
   return (
     <div className="admin-panel">
-      {/* Unified member_id search bar (web#78) */}
-      <div className="admin-filter-bar" role="search" aria-label="按成员 ID 筛选令牌与邀请码">
-        <div className="admin-filter-input-wrap">
-          <input
-            ref={filterInputRef}
-            type="search"
-            className="input"
-            value={memberFilter}
-            placeholder="按成员 ID / 兑换人搜索令牌与邀请码…"
-            aria-label="按成员 ID 搜索"
-            onChange={(event) => setMemberFilter(event.target.value)}
-          />
-          {memberFilter ? (
-            <button type="button" className="button button-small button-quiet" onClick={clearFilter}>
-              清空
-            </button>
-          ) : null}
-        </div>
+      <div>
         <button type="button" className="button button-small button-quiet" onClick={refreshAll}>
           刷新列表
         </button>
-        <span className="admin-filter-summary" aria-live="polite">
-          {needle
-            ? `筛选「${memberFilter.trim()}」：${filteredTokens.length} / ${tokens.length} 个令牌 · ${filteredInvites.length} / ${invites.length} 个邀请码`
-            : `共 ${tokens.length} 个令牌 · ${invites.length} 个邀请码`}
-        </span>
       </div>
 
       {/* Create invite form */}
@@ -568,6 +530,7 @@ export function AccessTab() {
           <h2 id="admin-invites-heading">已发邀请码</h2>
           <span className="card-meta">{filteredInvites.length} 条</span>
         </div>
+        <MemberSearch label="按兑换成员 ID 搜索邀请码" value={inviteFilter} onChange={setInviteFilter} />
         {invitesQuery.error ? (
           <p className="field-error" role="alert">
             加载邀请码失败：{errorMessage(invitesQuery.error)}
@@ -575,11 +538,12 @@ export function AccessTab() {
         ) : (
           <DataTable
             rows={filteredInvites}
+            filterKey={inviteNeedle}
             columns={inviteColumns}
             rowKey={(row) => row.invite_id}
             label="邀请码列表"
             loading={invitesQuery.loading && !invitesQuery.data}
-            empty={needle ? `没有与「${memberFilter.trim()}」匹配的邀请码` : '尚未生成邀请码'}
+            empty={inviteNeedle ? `没有与「${inviteFilter.trim()}」匹配的邀请码` : '尚未生成邀请码'}
           />
         )}
       </section>
@@ -590,6 +554,7 @@ export function AccessTab() {
           <h2 id="admin-tokens-heading">成员令牌</h2>
           <span className="card-meta">{filteredTokens.length} 条</span>
         </div>
+        <MemberSearch label="按成员 ID 搜索令牌" value={tokenFilter} onChange={setTokenFilter} />
         {tokensQuery.error ? (
           <p className="field-error" role="alert">
             加载成员令牌失败：{errorMessage(tokensQuery.error)}
@@ -597,14 +562,45 @@ export function AccessTab() {
         ) : (
           <DataTable
             rows={filteredTokens}
+            filterKey={tokenNeedle}
             columns={tokenColumns}
             rowKey={(row) => row.token_id ?? `static:${row.member_id}:${row.roles.join(',')}`}
             label="成员令牌列表"
             loading={tokensQuery.loading && !tokensQuery.data}
-            empty={needle ? `没有与「${memberFilter.trim()}」匹配的成员令牌` : '暂无成员令牌'}
+            empty={tokenNeedle ? `没有与「${tokenFilter.trim()}」匹配的成员令牌` : '暂无成员令牌'}
           />
         )}
       </section>
+    </div>
+  );
+}
+
+function MemberSearch({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="admin-filter-input-wrap">
+      <input
+        ref={input}
+        type="search"
+        className="input"
+        value={value}
+        placeholder={label}
+        aria-label={label}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {value && (
+        <button
+          type="button"
+          className="button button-small button-quiet"
+          aria-label={`清空${label}`}
+          onClick={() => {
+            onChange('');
+            input.current?.focus();
+          }}
+        >
+          清空
+        </button>
+      )}
     </div>
   );
 }

@@ -21,6 +21,7 @@ export interface DataTableProps<Row> {
   caption?: ReactNode;
   /** Accessible name of the scroll region; defaults to a string caption. */
   label?: string;
+  filterKey?: string;
   searchable?: boolean;
   searchText?: (row: Row) => string;
   searchPlaceholder?: string;
@@ -170,6 +171,7 @@ export function DataTable<Row>({
   rowKey,
   caption,
   label,
+  filterKey,
   searchable = false,
   searchText,
   searchPlaceholder = '搜索',
@@ -203,6 +205,9 @@ export function DataTable<Row>({
   }, [filtered, sort, columns]);
 
   const pager = usePagination(sorted.length, pageSize);
+  useEffect(() => {
+    pager.setPage(1);
+  }, [filterKey]);
   const visible = pager.pageSize > 0 ? sorted.slice(pager.start, pager.end) : sorted;
 
   const toggleSort = (key: string) => {
