@@ -575,9 +575,18 @@
   background: var(--well);
 }
 
+.wb-order-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .wb-order-card[data-selected='true'] {
   border-color: color-mix(in srgb, var(--accent-text) 50%, transparent);
   background: var(--accent-soft);
+}
+
+.wb-order-card[data-status='OPEN'] {
+  border-inline-start: 3px solid var(--accent-text);
 }
 
 .wb-pre-plain {

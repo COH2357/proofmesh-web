@@ -17,7 +17,7 @@ export interface ExplorationsTabProps {
 }
 
 function orderStatusTone(status: string): 'flesh' | 'skin' | 'pit' | 'muted' {
-  if (status === 'ADOPTED') return 'skin';
+  if (status === 'OPEN' || status === 'ADOPTED') return 'skin';
   if (status === 'CANDIDATE') return 'flesh';
   if (status === 'REJECTED' || status === 'FAILED') return 'pit';
   return 'muted';
@@ -166,6 +166,8 @@ export function ExplorationsTab({ task, onJumpNode, onAdopted }: ExplorationsTab
                     <article
                       key={order.work_id}
                       className="wb-subcard wb-order-card"
+                      data-status={order.status}
+                      aria-label={`工单 #${order.work_id} ${order.status}`}
                       data-selected={selected ? 'true' : undefined}
                     >
                       <div className="cluster" style={{ justifyContent: 'space-between' }}>
@@ -179,6 +181,9 @@ export function ExplorationsTab({ task, onJumpNode, onAdopted }: ExplorationsTab
                           >
                             {order.node_id} v{order.version}
                           </button>
+                          <span className="hint">
+                            {formatInteger(order.minutes)} 分钟 · 已申报 Token {formatInteger(order.tokens_used)}
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -191,8 +196,7 @@ export function ExplorationsTab({ task, onJumpNode, onAdopted }: ExplorationsTab
                       <p className="wb-note-body">{stripUntrustedDelimiter(order.direction, delimiter)}</p>
                       <p className="hint">
                         委派：{order.delegated_by} ({order.planner_agent}) · 执行：{order.operator || '待认领'} /{' '}
-                        {order.agent || '—'} · {formatInteger(order.minutes)} 分钟 · Token{' '}
-                        {formatInteger(order.tokens_used)}
+                        {order.agent || '—'}
                       </p>
                     </article>
                   );

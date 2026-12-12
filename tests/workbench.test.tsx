@@ -819,6 +819,11 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     fireEvent.click(await screen.findByRole('tab', { name: /探索工单/ }));
 
     expect(await screen.findByText(/lemma safe : True := trivial/)).toBeInTheDocument();
+    const order = screen.getByRole('article', { name: '工单 #12 CANDIDATE' });
+    expect(order).toHaveTextContent('25 分钟 · 已申报 Token');
+    expect(order).toHaveTextContent('分段 decide 方案');
+    fireEvent.click(within(order).getByRole('button', { name: '筛选事件' }));
+    expect(within(order).getByRole('button', { name: '取消筛选' })).toBeInTheDocument();
     /* Ensure script tag was rendered as inert plain text, never injected as DOM <script> */
     expect(document.querySelector('script')).toBeNull();
 
