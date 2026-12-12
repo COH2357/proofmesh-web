@@ -1,0 +1,395 @@
+/* Proof Workbench page (/workbench and /workbench/:taskId).
+ *
+ * Full-surface workbench aligned with the Host REST + MCP APIs, built in the
+ * v2 avocado minimalist aesthetic with shared UI primitives.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { errorMessage } from '@/api/client';
+import { reads } from '@/api/endpoints';
+import type { TaskDetail, TaskListItem } from '@/api/types';
+import { CopyButton } from '@/components/CopyButton';
+import { Badge, LeanCode, SubTabs, subTabPanelProps, type SubTab } from '@/components/ui';
+import { formatInteger } from '@/core/format';
+import { useQuery } from '@/core/hooks';
+import { useSession } from '@/core/session';
+import { WorkbenchAuthGate } from '@/features/workbench/AuthGate';
+import { CreateTaskModal } from '@/features/workbench/CreateTaskModal';
+import { DraftVerifyTab } from '@/features/workbench/DraftVerifyTab';
+import { ExplorationsTab } from '@/features/workbench/ExplorationsTab';
+import { MergedProofTab } from '@/features/workbench/MergedProofTab';
+import { NotesTab } from '@/features/workbench/NotesTab';
+import { ProofTreeTab } from '@/features/workbench/ProofTreeTab';
+import { ProposalsPolicyTab } from '@/features/workbench/ProposalsPolicyTab';
+import { TaskDirectory } from '@/features/workbench/TaskDirectory';
+import { ToolkitSearchTab } from '@/features/workbench/ToolkitSearchTab';
+import { VerificationsCreditsTab } from '@/features/workbench/VerificationsCreditsTab';
+import {
+  canManageTask,
+  isVerifierOnlyRoles,
+  taskProgress,
+  taskStatusMeta,
+} from '@/features/workbench/utils';
+import '@/styles/workbench.css';
+
+type WorkbenchTabId =
+  | 'tree'
+  | 'merged'
+  | 'notes'
+  | 'proposals'
+  | 'explorations'
+  | 'verifications'
+  | 'draft'
+  | 'toolkit';
+
+export function WorkbenchPage() {
+  const { taskId } = useParams<{ taskId?: string }>();
+  const navigate = useNavigate();
+  const session = useSession();
+
+  const verifierOnly = session.connected && isVerifierOnlyRoles(session.roles);
+  const canLoadWorkbench = session.bootstrapReady && session.canOpenWorkbench && !verifierOnly;
+  const canCreateTask = session.isPlanner || session.isAdmin;
+  const canVerifyDraft = session.connected && !verifierOnly;
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<WorkbenchTabId>('tree');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [draftNodeId, setDraftNodeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.title = taskId ? `${taskId} · 证明工作台 · ProofMesh` : '证明工作台 · ProofMesh';
+  }, [taskId]);
+
+  /* Reset per-task UI state when navigating between tasks. */
+  useEffect(() => {
+    setActiveTab('tree');
+    setSelectedNodeId(null);
+    setDraftNodeId(null);
+  }, [taskId]);
+
+  const tasksQuery = useQuery<TaskListItem[]>({
+    key: canLoadWorkbench ? `wb-tasks:${session.authEpoch}` : null,
+    enabled: canLoadWorkbench,
+    fetcher: (signal) => reads.tasks(session.client, signal),
+  });
+
+  const taskQuery = useQuery<TaskDetail>({
+    key: canLoadWorkbench && taskId ? `wb-task:${taskId}:${session.authEpoch}` : null,
+    enabled: canLoadWorkbench && Boolean(taskId),
+    fetcher: (signal) => reads.task(session.client, taskId!, signal),
+  });
+
+  const tasks = tasksQuery.data ?? [];
+  const task = taskQuery.data;
+
+  const canManage = useMemo(() => canManageTask(task, session), [task, session]);
+  const isPlannerNonOwner = Boolean(task && session.isPlanner && !canManage);
+
+  const openTask = useCallback(
+    (nextTaskId: string) => {
+      navigate(`/workbench/${encodeURIComponent(nextTaskId)}`);
+    },
+    [navigate],
+  );
+
+  const backToDirectory = useCallback(() => {
+    navigate('/workbench');
+  }, [navigate]);
+
+  const jumpToNode = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    setActiveTab('tree');
+  }, []);
+
+  const openDraftForNode = useCallback((nodeId: string) => {
+    setDraftNodeId(nodeId);
+    setActiveTab('draft');
+  }, []);
+
+  const refreshAll = useCallback(() => {
+    taskQuery.refresh();
+    tasksQuery.refresh();
+  }, [taskQuery, tasksQuery]);
+
+  const subTabs = useMemo<Array<SubTab<WorkbenchTabId>>>(() => {
+    const nodeCount = task?.nodes?.length ?? 0;
+    const noteCount = task?.recent_notes?.length ?? 0;
+    const proposalCount = task?.pending_proposals?.length ?? 0;
+    const pendingDecisions = task?.exploration?.pending_decisions;
+    return [
+      { id: 'tree', label: '证明树', count: nodeCount },
+      { id: 'merged', label: '合并证明' },
+      { id: 'notes', label: '笔记与公告', count: noteCount },
+      { id: 'proposals', label: '提案与策略', count: proposalCount },
+      { id: 'explorations', label: '探索工单', count: pendingDecisions && pendingDecisions > 0 ? pendingDecisions : undefined },
+      { id: 'verifications', label: '验证与贡献' },
+      { id: 'draft', label: '草稿验证' },
+      { id: 'toolkit', label: '工具库检索' },
+    ];
+  }, [task]);
+
+  /* Wait for bootstrap before showing auth gate to avoid flashing (#66). */
+  if (!session.bootstrapReady) {
+    return (
+      <div className="workbench stack">
+        <div className="page-head">
+          <h1>证明工作台</h1>
+        </div>
+        <div className="card skeleton-card" aria-busy="true" />
+      </div>
+    );
+  }
+
+  if (!session.canOpenWorkbench) {
+    return (
+      <div className="workbench stack">
+        <div className="page-head">
+          <h1>证明工作台</h1>
+        </div>
+        <WorkbenchAuthGate />
+      </div>
+    );
+  }
+
+  if (verifierOnly) {
+    return (
+      <div className="workbench stack">
+        <div className="page-head">
+          <h1>证明工作台</h1>
+        </div>
+        <WorkbenchAuthGate verifierOnly />
+      </div>
+    );
+  }
+
+  return (
+    <div className="workbench stack">
+      {!taskId ? (
+        <TaskDirectory
+          tasks={tasks}
+          loading={tasksQuery.loading}
+          error={tasksQuery.error}
+          canCreate={canCreateTask}
+          onSelect={openTask}
+          onRefresh={tasksQuery.refresh}
+          onOpenCreate={() => setCreateOpen(true)}
+        />
+      ) : (
+        <div className="stack">
+          {/* Task Detail Top Bar */}
+          <div className="wb-detail-nav">
+            <div className="cluster">
+              <button type="button" className="button button-small button-quiet" onClick={backToDirectory}>
+                ← 返回目录
+              </button>
+              {tasks.length > 0 ? (
+                <label className="wb-switcher">
+                  <span className="sr-only">快速切换任务</span>
+                  <select
+                    className="select select-small"
+                    aria-label="快速切换任务"
+                    value={tasks.some((item) => item.task_id === taskId) ? taskId : ''}
+                    onChange={(event) => {
+                      if (event.target.value) openTask(event.target.value);
+                    }}
+                  >
+                    {!tasks.some((item) => item.task_id === taskId) ? (
+                      <option value="">{taskId}</option>
+                    ) : null}
+                    {tasks.map((item) => (
+                      <option key={item.task_id} value={item.task_id}>
+                        {item.task_id} · {item.module_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </div>
+
+            <div className="cluster">
+              <button
+                type="button"
+                className="button button-small button-quiet"
+                onClick={refreshAll}
+                disabled={taskQuery.loading}
+              >
+                {taskQuery.loading ? '刷新中…' : '刷新任务'}
+              </button>
+              {canCreateTask ? (
+                <button
+                  type="button"
+                  className="button button-small button-primary"
+                  onClick={() => setCreateOpen(true)}
+                >
+                  创建任务
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {taskQuery.error && !task ? (
+            <section className="card empty-state" role="alert">
+              <p>无法加载任务 {taskId}：{errorMessage(taskQuery.error)}</p>
+              <div className="cluster">
+                <button type="button" className="button button-small" onClick={taskQuery.refresh}>
+                  重试
+                </button>
+                <button type="button" className="button button-small button-quiet" onClick={backToDirectory}>
+                  返回目录
+                </button>
+              </div>
+            </section>
+          ) : !task ? (
+            <div className="card skeleton-card" aria-busy="true" />
+          ) : (
+            <>
+              <TaskHeroCard task={task} />
+
+              <div className="wb-subtabs-wrap">
+                <SubTabs
+                  tabs={subTabs}
+                  value={activeTab}
+                  onChange={setActiveTab}
+                  label="任务工作台子页"
+                  idPrefix="wb-task"
+                />
+              </div>
+
+              <div {...subTabPanelProps('wb-task', activeTab)}>
+                {activeTab === 'tree' ? (
+                  <ProofTreeTab
+                    task={task}
+                    selectedNodeId={selectedNodeId}
+                    onSelectNode={setSelectedNodeId}
+                    canManage={canManage}
+                    canVerifyDraft={canVerifyDraft}
+                    isPlannerNonOwner={isPlannerNonOwner}
+                    onOpenDraft={openDraftForNode}
+                    onMutated={refreshAll}
+                  />
+                ) : null}
+
+                {activeTab === 'merged' ? <MergedProofTab task={task} /> : null}
+
+                {activeTab === 'notes' ? (
+                  <NotesTab task={task} onJumpNode={jumpToNode} onNotePosted={refreshAll} />
+                ) : null}
+
+                {activeTab === 'proposals' ? (
+                  <ProposalsPolicyTab
+                    task={task}
+                    canManage={canManage}
+                    onJumpNode={jumpToNode}
+                    onMutated={refreshAll}
+                  />
+                ) : null}
+
+                {activeTab === 'explorations' ? (
+                  <ExplorationsTab task={task} onJumpNode={jumpToNode} onAdopted={refreshAll} />
+                ) : null}
+
+                {activeTab === 'verifications' ? (
+                  <VerificationsCreditsTab task={task} onJumpNode={jumpToNode} />
+                ) : null}
+
+                {activeTab === 'draft' ? (
+                  <DraftVerifyTab
+                    task={task}
+                    initialNodeId={draftNodeId ?? selectedNodeId}
+                    onVerified={taskQuery.refresh}
+                  />
+                ) : null}
+
+                {activeTab === 'toolkit' ? <ToolkitSearchTab task={task} /> : null}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <CreateTaskModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(created) => {
+          tasksQuery.refresh();
+          openTask(created.task_id);
+        }}
+      />
+    </div>
+  );
+}
+
+function TaskHeroCard({ task }: { task: TaskDetail }) {
+  const status = taskStatusMeta(task.status);
+  const progress = taskProgress(task);
+  const dispatchOff = task.dispatch_enabled === false;
+  const pausedCount = task.paused_count ?? 0;
+
+  return (
+    <section className="card wb-hero-card" aria-label="任务概览">
+      <div className="stack" data-gap="sm">
+        <div className="wb-hero-top">
+          <div className="stack" data-gap="sm">
+            <div className="cluster" style={{ gap: 8 }}>
+              <span className="wb-mono wb-task-id">{task.task_id}</span>
+              <CopyButton text={task.task_id} label="任务 ID" />
+              <Badge tone={status.tone}>{status.label}</Badge>
+              {task.catalogue_paused ? <Badge tone="pit">目录暂停</Badge> : null}
+              {dispatchOff ? <Badge tone="muted">派发已关闭</Badge> : null}
+              <Badge tone="muted">P{task.priority}</Badge>
+            </div>
+            <h1 className="wb-hero-title">{task.module_name}</h1>
+          </div>
+
+          <div className="wb-hero-progress">
+            <div className="wb-progress-meta">
+              <span>验证进度</span>
+              <span className="wb-mono">
+                {formatInteger(progress.verified)} / {formatInteger(progress.total)} ({progress.pct}%)
+              </span>
+            </div>
+            <div className="wb-progress-track" role="progressbar" aria-valuenow={progress.pct} aria-valuemin={0} aria-valuemax={100} aria-label="叶子验证进度">
+              <span className="wb-progress-fill" style={{ width: `${progress.pct}%` }} />
+            </div>
+            <div className="wb-task-metrics">
+              <span>开放 {formatInteger(task.open_nodes ?? 0)}</span>
+              <span>证明中 {formatInteger(task.leased_nodes ?? 0)}</span>
+              <span>待重规划 {formatInteger(task.needs_replan_nodes ?? 0)}</span>
+              {pausedCount > 0 ? <span className="wb-metric-warn">暂停 {formatInteger(pausedCount)}</span> : null}
+            </div>
+          </div>
+        </div>
+
+        <div className="cluster wb-hero-meta">
+          <span className="hint">负责：{task.owner_planner || '未指定'}</span>
+          {task.co_planners?.length ? <span className="hint">协作：{task.co_planners.join('、')}</span> : null}
+          {task.backend ? <span className="hint">后端：{task.backend}</span> : null}
+          {task.imports?.length ? (
+            <span className="hint wb-mono">导入：{task.imports.join(', ')}</span>
+          ) : null}
+          {(task.tags ?? []).map((tag) => (
+            <span key={tag} className="wb-chip">
+              {tag}
+            </span>
+          ))}
+        </div>
+
+        {(task.frozen_statement || task.shared_prelude) ? (
+          <details className="wb-disclosure">
+            <summary>查看根冻结命题与共享前置代码</summary>
+            <div className="stack" style={{ marginTop: 12 }}>
+              {task.frozen_statement ? (
+                <LeanCode code={task.frozen_statement} title="frozen_statement" maxHeight={200} />
+              ) : null}
+              {task.shared_prelude ? (
+                <LeanCode code={task.shared_prelude} title="shared_prelude" maxHeight={200} />
+              ) : null}
+            </div>
+          </details>
+        ) : null}
+      </div>
+    </section>
+  );
+}
