@@ -714,8 +714,12 @@ describe('§3 collaborative exploration & POST /mcp 3-tool contract', () => {
 /* ========================================================================== */
 
 describe('§4 member & GitHub account flows', () => {
-  it.each([window.location.origin, 'https://proofmesh.goldbach.tech'])(
-    'selects the unified install scripts independently of Host version for %s', async (origin) => {
+  it.each([
+    [window.location.origin, window.location.origin],
+    ['https://proofmesh.goldbach.tech', 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist'],
+    ['https://proofmesh.dwknowledge.cloud', 'https://raw.githubusercontent.com/ProofMesh-org/ProofMesh/v3-dev-dist'],
+  ])(
+    'selects the unified install scripts independently of Host version for %s', async (origin, channel) => {
       window.__PROOFMESH_CONFIG__ = {
         api_base: origin,
         bootstrap: {
@@ -731,8 +735,7 @@ describe('§4 member & GitHub account flows', () => {
         <UIProvider><SessionProvider><JoinView query={null} /></SessionProvider></UIProvider>,
       );
       await waitFor(() => expect(container.querySelector('#researcher-install-guide')?.textContent).toContain('共用连接'));
-      const channel = origin === window.location.origin
-        ? origin : 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist';
+      expect(container.textContent?.includes('DEV 测试版')).toBe(channel.endsWith('/v3-dev-dist'));
       expect(container.querySelector('#join-command')?.textContent).toBe(`curl -fsSL ${channel}/install.sh | sh`);
       expect(container.querySelector('#windows-command')?.textContent).toBe(`irm ${channel}/install.ps1 | iex`);
       expect(container.querySelector('#join-prompt')?.textContent).not.toContain('proofmesh connect');

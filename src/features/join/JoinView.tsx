@@ -69,15 +69,16 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const [base, setBase] = useState(hostBase);
   // The public v3 channel is published separately so existing v2 URLs keep working.
   const publicSite = installerOrigin === 'https://proofmesh.goldbach.tech';
-  const scriptBase = publicSite
-    ? 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist'
-    : installerOrigin;
+  const staging = installerOrigin === 'https://proofmesh.dwknowledge.cloud';
+  let scriptBase = installerOrigin;
+  if (publicSite) scriptBase = 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist';
+  if (staging) scriptBase = 'https://raw.githubusercontent.com/ProofMesh-org/ProofMesh/v3-dev-dist';
   const manifest = useQuery<{ client_version?: string }>({
-    key: installerOrigin && !publicSite ? paths.clientBundle() : null,
+    key: installerOrigin && !publicSite && !staging ? paths.clientBundle() : null,
     fetcher: (signal) => api.get(paths.clientBundle(), { signal }),
   });
   const v3 = Boolean(installerOrigin && base.replace(/\/+$/, '') === installerOrigin &&
-    (publicSite || manifest.data?.client_version?.startsWith('3.')));
+    (publicSite || staging || manifest.data?.client_version?.startsWith('3.')));
   const githubJoin = v3 && bootstrap.github_enabled;
   const [roleMode, setRoleMode] = useState('prover');
   const [selected, setSelected] = useState(['prover']);
@@ -459,6 +460,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
               Host 使用远程验证时还可兼任 Verifier（提供算力）。
             </p>
           </div>
+          {staging && v3 && (
+            <p className="note">DEV 测试版 · 仅连接预发站，使用独立的安装目录和身份授权。</p>
+          )}
           {onInstallerHost && (
             <p className="note" id="researcher-install-guide">
               {v3
