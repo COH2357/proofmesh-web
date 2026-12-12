@@ -239,6 +239,22 @@ describe('routes', () => {
     expect(feedback.getAttribute('href')).not.toContain('pmi_secret');
     expect(feedback.getAttribute('href')).not.toContain('/join');
 
+    expect(feedback).toHaveAccessibleDescription(/公开可见/);
+    expect(footer).toHaveTextContent('QQ 交流群 839963861');
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    try {
+      const copy = within(footer).getByRole('button', { name: '复制群号' });
+      fireEvent.click(copy);
+      expect(await within(footer).findByText('群号已复制')).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith('839963861');
+      fireEvent.click(copy);
+      expect(await within(footer).findByText('请手动复制')).toBeInTheDocument();
+      expect(footer).toHaveTextContent('QQ 交流群 839963861');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
     const repo = within(footer).getByRole('link', { name: 'GitHub' });
     expect(repo).toHaveAttribute('href', SITE.repository);
     expect(repo).toHaveAttribute('target', '_blank');

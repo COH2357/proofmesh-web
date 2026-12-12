@@ -27,6 +27,7 @@ import {
 import { SITE } from '@/config/site';
 import { useSiteNotices } from '@/core/notices';
 import { SessionProvider, useSession } from '@/core/session';
+import { CopyButton } from '@/components/CopyButton';
 import { SiteHeader } from '@/components/SiteHeader';
 import { ConfirmProvider, SiteNoticeBar, ToastProvider } from '@/components/ui';
 import { HomePage } from '@/pages/HomePage';
@@ -81,13 +82,16 @@ function SiteFooter() {
     <footer className="site-footer">
       <span>ProofMesh{bootstrap.version ? ` · Host v${bootstrap.version}` : ''}</span>
       <div className="footer-links">
-        <a href={SITE.feedbackUrl} target="_blank" rel="noreferrer">
+        <span>QQ 交流群 {SITE.community.qqGroup}</span>
+        <CopyButton text={SITE.community.qqGroup} label="群号" />
+        <a aria-describedby="site-feedback-note" href={SITE.feedbackUrl} target="_blank" rel="noreferrer">
           问题反馈
         </a>
         <a href={SITE.repository} target="_blank" rel="noreferrer">
           GitHub
         </a>
       </div>
+      <span id="site-feedback-note">GitHub 反馈公开可见，请先移除令牌、邀请码和私有材料。</span>
     </footer>
   );
 }
