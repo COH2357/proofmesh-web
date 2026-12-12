@@ -9,7 +9,7 @@ describe('TrustHint', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('tooltip')).toHaveTextContent('如需共享算力请联系管理员');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Docker 自检通过后可接共享草稿，正式验证需管理员授权');
   });
 
   it('closes the bubble on Escape', () => {

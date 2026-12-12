@@ -81,12 +81,12 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const v3 = Boolean(installerOrigin && base.replace(/\/+$/, '') === installerOrigin &&
     (publicSite || staging || manifest.data?.client_version?.startsWith('3.')));
   const policy = useQuery({
-    key: paths.githubJoin(),
+    key: bootstrap.github_enabled ? paths.githubJoin() : null,
     fetcher: () => reads.joinPolicy(api),
   });
   const nativeJoin = typeof policy.data?.open_registration === 'boolean';
-  const githubJoin = nativeJoin || (v3 && bootstrap.github_enabled);
-  const open = policy.data?.open_registration === true;
+  const githubJoin = bootstrap.github_enabled && (nativeJoin || v3);
+  const open = githubJoin && policy.data?.open_registration === true;
   const [roleMode, setRoleMode] = useState('prover');
   const [selected, setSelected] = useState(['prover']);
   const [clientId, setClientId] = useState(CLIENT_ADAPTERS[0]?.id ?? 'codex');
@@ -183,7 +183,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
   const prompt = useMemo(
     () => v3
-      ? `请帮我接入 ProofMesh（${base}）。${open ? '普通身份只需我本人完成 GitHub 授权，新增 Planner 由我私下输入高级邀请码。' : '先确认我已通过团队邀请绑定 GitHub。'}使用 ${scriptBase}/install.sh（Windows 用 ${scriptBase}/install.ps1），按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。仅选 Verifier 无需 MCP。其他身份请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
+      ? `请帮我接入 ProofMesh（${base}）。${open ? '普通身份只需我本人完成 GitHub 授权，新增 Planner 由我私下输入高级邀请码。' : '先确认我已通过团队邀请绑定 GitHub。'}使用 ${scriptBase}/install.sh（Windows 用 ${scriptBase}/install.ps1），按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。仅选 Verifier 无需 MCP。请让我选择 Docker（自检后可接共享草稿）或自有环境（仅本人草稿）。正式验证需管理员授权。其他身份请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
       : joinPrompt(base, remoteVerifier),
     [base, open, remoteVerifier, scriptBase, v3],
   );
@@ -475,15 +475,15 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           {onInstallerHost && (
             <p className="note" id="researcher-install-guide">
               {v3
-                ? '终端可多选身份。Researcher 与 Prover 共用连接，未开放探索时可先做证明。Planner 仅限通过高级邀请获授权的数学组成员。选 Verifier 时默认使用 Docker Compose。'
+                ? '终端可多选身份。Researcher 与 Prover 共用连接，未开放探索时可先做证明。Planner 仅限通过高级邀请获授权的数学组成员。开放派单课题的草稿源码可能发到其他成员的验证设备上。'
                 : 'Researcher 参与已开启的协同探索。加入团队时选 Prover，安装角色选「Prover（仅注册交互式 MCP，不启动后台服务）」。配置所用客户端后，用 Researcher 开工提示词开始探索。'}
             </p>
           )}
           {remoteVerifier && (
             <p className="note" id="verifier-install-guide">
-              Verifier 默认只接本人草稿。只加入 Verifier 的成员没有提交草稿的权限，Worker 在线也可能无单。
-              Host 开启共享草稿准入且 Worker 通过准入后，可接同一基线的团队草稿。
-              正式作业需要管理员授予可信算力，并将 Worker 配置为团队共享。
+              {v3
+                ? 'Docker 一键接入并通过 Lean 和 Mathlib 自检后，可接本人和其他成员的共享草稿。复用本机已有环境默认只接本人草稿。正式验证需管理员手动授予可信算力。'
+                : 'Verifier 默认只接本人草稿。只加入 Verifier 的成员没有提交草稿的权限，Worker 在线也可能无单。Host 开启共享草稿准入且 Worker 通过准入后，可接同一基线的团队草稿。正式作业需要管理员授予可信算力，并将 Worker 配置为团队共享。'}
             </p>
           )}
           <div className="row">
@@ -516,8 +516,12 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
             {bootstrap.github_bound && !nativeJoin ? <p>已绑定 GitHub。运行下方安装命令，在终端选择身份。</p> : (
               <p>
                 <a href={bootstrap.github_username || bootstrap.github_bound ? '/account' : paths.githubStart()} onClick={() => {
-                  sessionStorage.setItem('proofmesh_github_invite', code);
-                  sessionStorage.setItem('proofmesh_invite_scope', scope ?? '');
+                  try {
+                    sessionStorage.setItem('proofmesh_github_invite', code);
+                    sessionStorage.setItem('proofmesh_invite_scope', scope ?? '');
+                  } catch {
+                    // Storage may be disabled. The account form also accepts manual entry.
+                  }
                 }}>{bootstrap.github_bound ? '在个人中心追加身份' : '使用 GitHub 加入团队'}</a>
                 {open ? '。新增 Planner 需验证高级邀请码。' : '。在个人中心填写邀请码并选择身份，然后运行安装命令。'}
               </p>

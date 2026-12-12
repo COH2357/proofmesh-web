@@ -739,6 +739,10 @@ describe('§4 member & GitHub account flows', () => {
         <UIProvider><SessionProvider><JoinView query={null} /></SessionProvider></UIProvider>,
       );
       await waitFor(() => expect(container.querySelector('#researcher-install-guide')?.textContent).toContain('共用连接'));
+      const guide = container.querySelector('#verifier-install-guide')?.textContent;
+      expect(guide).toContain('其他成员的共享草稿');
+      expect(guide).toContain('复用本机已有环境默认只接本人草稿');
+      expect(guide).toContain('管理员手动授予可信算力');
       expect(container.textContent?.includes('DEV 测试版')).toBe(channel.endsWith('/v3-dev-dist'));
       expect(container.querySelector('#join-command')?.textContent).toBe(`curl -fsSL ${channel}/install.sh | sh`);
       expect(container.querySelector('#windows-command')?.textContent).toBe(`irm ${channel}/install.ps1 | iex`);

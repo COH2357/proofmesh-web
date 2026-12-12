@@ -98,6 +98,7 @@ export interface WorkerRow extends WorkerHardwareFields {
   worker_version?: string | null;
   update_available?: boolean;
   trusted?: boolean;
+  participant_shared_drafts?: boolean;
   only_own?: boolean;
   active_jobs: number;
   max_concurrency: number;

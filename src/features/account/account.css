@@ -112,7 +112,7 @@ small{color:var(--muted);font-size:.8rem}
 #tiles > section:not(#profile):not(#solved):not(#active):not(#services){background:var(--tint);align-items:flex-start}
 #bind{width:100%}
 #join{grid-column:1/-1;min-height:0;background:var(--tint);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;align-items:end}
-#join > h2,#join .member-roles{grid-column:1/-1}
+#join > h2,#join > p,#join .member-roles{grid-column:1/-1}
 #join .member-roles{min-width:0;border:1px solid var(--field-border)}
 #join .member-roles label{flex-direction:row;align-items:baseline;gap:10px}
 #join .member-roles input{width:auto;min-height:0;flex:none}

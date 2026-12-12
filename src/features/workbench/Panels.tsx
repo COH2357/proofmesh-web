@@ -759,7 +759,9 @@ export function PoolPanel({ pool }: { pool: VerifierPool | null }) {
                   <td>{worker.jobs_failed}</td>
                   <td>{runs ? Math.round(worker.total_compile_ms / runs) : '—'}</td>
                   <td>
-                    {worker.trusted ? (
+                    {worker.capabilities?.participant_shared_drafts ? (
+                      <Badge>共享草稿</Badge>
+                    ) : worker.trusted ? (
                       <Badge>
                         {worker.capabilities?.only_own ? '可信 · 仅本人' : '可信 · 共享'}
                       </Badge>

@@ -1,7 +1,7 @@
 /* “待验 · 自用”信任提示：下划线标签 + 点击气泡。
  *
  * 气泡用 portal 挂到 body，避免被 .table-wrap 的 overflow 裁剪；点击外部或按
- * Esc 关闭。文案解释“如需共享算力请联系管理员”。
+ * Esc 关闭。文案解释“Docker 自检通过后可接共享草稿，正式验证需管理员授权”。
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -108,7 +108,7 @@ export function TrustHint() {
               data-placement={placement}
               style={{ left: position.left, top: position.top }}
             >
-              如需共享算力请联系管理员
+              Docker 自检通过后可接共享草稿，正式验证需管理员授权
             </span>,
             document.body,
           )

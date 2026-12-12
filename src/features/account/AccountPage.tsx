@@ -529,7 +529,15 @@ function JoinForm({
   open?: boolean;
   onSubmit: (payload: { code: string; member_id: string; roles: string[] }) => void;
 }) {
-  const [code, setCode] = useState(() => sessionStorage.getItem('proofmesh_github_invite') || '');
+  const [invite] = useState(() => {
+    try {
+      return { code: sessionStorage.getItem('proofmesh_github_invite') || '',
+        scope: sessionStorage.getItem('proofmesh_invite_scope') };
+    } catch {
+      return { code: '', scope: null };
+    }
+  });
+  const [code, setCode] = useState(invite.code);
   const bound = Boolean(account.member_id);
   const [memberId, setMemberId] = useState(account.member_id || (open && account.login.length <= 32 ? account.login : ''));
   const granted: string[] = [];
@@ -537,17 +545,21 @@ function JoinForm({
   if (granted.includes('planner') || account.roles.includes('prover')) granted.push('prover', 'researcher');
   if (account.roles.some(role => ['draft_verifier', 'trusted_verifier', 'verifier', 'admin'].includes(role))) granted.push('verifier');
   const [selected, setSelected] = useState(() => {
-    const advanced = code && sessionStorage.getItem('proofmesh_invite_scope') === 'planner';
+    const advanced = code && invite.scope === 'planner';
     if (advanced && !granted.includes('planner')) return ['planner'];
     return bound ? [] : ['prover'];
   });
   const needsCode = !open || selected.includes('planner');
   const remoteVerifier = account.verifier_mode !== 'local';
-  const [ordinary, setOrdinary] = useState(() => sessionStorage.getItem('proofmesh_invite_scope') === 'prover');
+  const [ordinary, setOrdinary] = useState(invite.scope === 'prover');
 
   useEffect(() => {
-    sessionStorage.removeItem('proofmesh_github_invite');
-    sessionStorage.removeItem('proofmesh_invite_scope');
+    try {
+      sessionStorage.removeItem('proofmesh_github_invite');
+      sessionStorage.removeItem('proofmesh_invite_scope');
+    } catch {
+      // The form works without session storage.
+    }
   }, []);
 
   if (granted.includes('planner') && (!remoteVerifier || granted.includes('verifier'))) return null;

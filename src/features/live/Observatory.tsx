@@ -125,6 +125,7 @@ function NotesBoard({ notes, totalCount }: { notes: LiveNote[]; totalCount: numb
 }
 
 function WorkerModeCell({ worker }: { worker: WorkerRow }) {
+  if (worker.participant_shared_drafts) return <>共享草稿</>;
   if (worker.trusted) return <>{worker.only_own ? '可信 · 仅本人' : '可信 · 共享'}</>;
   return <TrustHint />;
 }

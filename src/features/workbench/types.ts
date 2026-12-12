@@ -180,7 +180,7 @@ export interface PoolWorker extends WorkerHardwareFields {
   jobs_failed: number;
   total_compile_ms: number;
   trusted?: boolean;
-  capabilities?: { only_own?: boolean };
+  capabilities?: { only_own?: boolean; participant_shared_drafts?: boolean };
 }
 
 export interface VerifierPool {
