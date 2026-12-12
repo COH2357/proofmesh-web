@@ -1,6 +1,6 @@
 /* Sub-tab 7: Draft Lean proof verification via MCP `verify_draft`. */
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { errorMessage } from '@/api/client';
 import { commands, mcpToolResult } from '@/api/endpoints';
 import type { Json, TaskDetail } from '@/api/types';
@@ -28,6 +28,12 @@ interface DraftVerifyResult {
   [key: string]: unknown;
 }
 
+interface DraftResponse extends DraftVerifyResult {
+  job_id?: string;
+  pending?: boolean;
+  result?: DraftVerifyResult | null;
+}
+
 export interface DraftVerifyTabProps {
   task: TaskDetail;
   initialNodeId?: string | null;
@@ -50,21 +56,15 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
     );
   }, [initialNodeId, nodes]);
 
-  const [nodeId, setNodeId] = useState(defaultNodeId);
+  const [chosenNodeId, setChosenNodeId] = useState('');
+  const nodeId = nodes.some((node) => node.node_id === chosenNodeId) ? chosenNodeId : defaultNodeId;
   const [proofBody, setProofBody] = useState('');
   const [helpers, setHelpers] = useState('');
   const [importsRaw, setImportsRaw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [parsedResult, setParsedResult] = useState<DraftVerifyResult | string | null>(null);
-
-  useEffect(() => {
-    if (initialNodeId && nodes.some((node) => node.node_id === initialNodeId)) {
-      setNodeId(initialNodeId);
-    } else if (!nodeId && defaultNodeId) {
-      setNodeId(defaultNodeId);
-    }
-  }, [initialNodeId, nodes, nodeId, defaultNodeId]);
+  const [pendingJob, setPendingJob] = useState<string | null>(null);
 
   const selectedNode = useMemo(
     () => nodes.find((node) => node.node_id === nodeId) ?? null,
@@ -73,7 +73,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canVerify || busy) return;
+    if (!canVerify || busy || pendingJob) return;
     if (!nodeId) {
       setError('请选择目标证明节点');
       return;
@@ -92,12 +92,27 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
     if (imports.length) args.imports = imports;
     if (helpers.trim()) args.helpers = helpers;
 
+    await requestVerification('verify_draft', args);
+  };
+
+  const requestVerification = async (tool: 'verify_draft' | 'get_verification_job', args: Json) => {
     setBusy(true);
     setError('');
     setParsedResult(null);
     try {
-      const response = await commands.callMcpTool(client, 'verify_draft', args);
-      const unwrapped = mcpToolResult<DraftVerifyResult>(response);
+      const response = await commands.callMcpTool(client, tool, args);
+      const payload = mcpToolResult<DraftResponse>(response);
+      // Native Host returns a job envelope. Older hosts may return a direct result.
+      if (payload && typeof payload === 'object' && payload.pending) {
+        if (!payload.job_id) throw new Error('验证作业缺少作业 ID');
+        setPendingJob(payload.job_id);
+        return;
+      }
+      const unwrapped = payload && typeof payload === 'object' && 'result' in payload
+        ? payload.result
+        : payload;
+      if (!unwrapped) throw new Error('Host 未返回草稿验证结果');
+      setPendingJob(null);
       setParsedResult(unwrapped);
       if (unwrapped && typeof unwrapped === 'object' && unwrapped.ok === true) {
         toast.show(`草稿编译通过（${nodeId}）`, { tone: 'success' });
@@ -132,7 +147,14 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
             <p className="hint">请使用 Prover、Planner 或管理员账号登录后使用远程 Lean 编译草稿校验。</p>
           </div>
         ) : (
-          <form className="stack" onSubmit={(event) => void submit(event)}>
+          <form
+            className="stack"
+            onSubmit={(event) => void submit(event)}
+            onChange={() => {
+              setParsedResult(null);
+              setError('');
+            }}
+          >
             <div className="form-grid">
               <div className="field">
                 <label className="field-label" htmlFor="wb-draft-node">
@@ -140,9 +162,10 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                 </label>
                 <select
                   id="wb-draft-node"
+                  disabled={busy || Boolean(pendingJob)}
                   className="select"
                   value={nodeId}
-                  onChange={(event) => setNodeId(event.target.value)}
+                  onChange={(event) => setChosenNodeId(event.target.value)}
                 >
                   {nodes.map((node) => (
                     <option key={node.node_id} value={node.node_id}>
@@ -158,6 +181,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                 </label>
                 <input
                   id="wb-draft-imports"
+                  disabled={busy || Boolean(pendingJob)}
                   className="input wb-mono-input"
                   placeholder="例如 Mathlib.Data.Nat.Prime.Basic"
                   value={importsRaw}
@@ -180,6 +204,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
               </label>
               <textarea
                 id="wb-draft-code"
+                disabled={busy || Boolean(pendingJob)}
                 className="textarea wb-code-input"
                 rows={8}
                 required
@@ -195,6 +220,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
               </label>
               <textarea
                 id="wb-draft-helpers"
+                disabled={busy || Boolean(pendingJob)}
                 className="textarea wb-code-input"
                 rows={3}
                 placeholder="private lemma aux_step : ..."
@@ -210,9 +236,34 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
             ) : null}
 
             <div className="cluster">
-              <button type="submit" className="button button-small button-primary" disabled={busy}>
-                {busy ? '正在编译验证…' : '提交草稿验证'}
-              </button>
+              {pendingJob ? (
+                <>
+                  <span role="status">等待验证结果 · {pendingJob}</span>
+                  <button
+                    type="button"
+                    className="button button-small button-primary"
+                    disabled={busy}
+                    onClick={() => void requestVerification('get_verification_job', { job_id: pendingJob })}
+                  >
+                    {busy ? '查询中…' : '查询验证结果'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-small button-quiet"
+                    disabled={busy}
+                    onClick={() => {
+                      setPendingJob(null);
+                      setError('');
+                    }}
+                  >
+                    继续编辑（不取消作业）
+                  </button>
+                </>
+              ) : (
+                <button type="submit" className="button button-small button-primary" disabled={busy}>
+                  {busy ? '正在编译验证…' : '提交草稿验证'}
+                </button>
+              )}
               {parsedResult !== null ? (
                 <button
                   type="button"
@@ -245,6 +296,7 @@ function DraftResultPanel({ result }: { result: DraftVerifyResult | string }) {
   }
 
   const ok = result.ok === true;
+  const verdict = ok ? '编译通过' : result.ok === false ? '编译未通过' : '未返回编译结论';
   const diagnostics = Array.isArray(result.diagnostics) ? result.diagnostics : [];
   const rawOutput = [result.error, result.stderr, result.stdout, result.output]
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
@@ -255,7 +307,7 @@ function DraftResultPanel({ result }: { result: DraftVerifyResult | string }) {
       <div className="section-head">
         <div className="cluster">
           <h2>验证结果</h2>
-          <Badge tone={ok ? 'skin' : 'pit'}>{ok ? '编译通过' : '编译未通过'}</Badge>
+          <Badge tone={ok ? 'skin' : 'pit'}>{verdict}</Badge>
           {result.backend ? <Badge tone="muted">后端 {result.backend}</Badge> : null}
           {typeof result.duration_ms === 'number' ? (
             <Badge tone="muted">耗时 {formatMillis(result.duration_ms)}</Badge>

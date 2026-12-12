@@ -877,6 +877,30 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(screen.getByText(/# 贡献鸣谢/)).toBeInTheDocument();
   });
 
+  it('checks a pending Host job by ID without enqueueing the draft twice', async () => {
+    writeStoredToken('tok-prover');
+    const requests: Array<{ name: string; arguments: Record<string, unknown> }> = [];
+    mockHost(authRoutes('prover', {
+      'POST /mcp': (init) => {
+        const { params } = JSON.parse(String(init?.body));
+        requests.push(params);
+        const pending = params.name === 'verify_draft';
+        const job = { job_id: 'job_example', pending, result: pending ? null : { ok: true } };
+        return { body: { result: { content: [{ type: 'text', text: JSON.stringify(job) }] } } };
+      },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069');
+    fireEvent.click(await screen.findByRole('tab', { name: /草稿验证/ }));
+    fireEvent.change(screen.getByLabelText(/草稿 Lean 代码/), { target: { value: 'by trivial' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交草稿验证' }));
+    expect(await screen.findByText(/等待验证结果 · job_example/)).toBeInTheDocument();
+    expect(screen.queryByText('编译未通过')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查询验证结果' }));
+    expect(await screen.findByText('编译通过')).toBeInTheDocument();
+    expect(requests.map((request) => request.name)).toEqual(['verify_draft', 'get_verification_job']);
+    expect(requests[1].arguments).toEqual({ job_id: 'job_example' });
+  });
+
   it('submits draft Lean code via MCP verify_draft and renders diagnostics', async () => {
     writeStoredToken('tok-prover');
     const { calls } = mockHost(
