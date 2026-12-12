@@ -1,6 +1,6 @@
 /* Colour theme.
  *
- * The avocado palette defaults to dark. An explicit choice is persisted in the
+ * The avocado palette defaults to light. An explicit choice is persisted in the
  * `proofmesh_theme` cookie, which public/bootstrap.js reads before first paint
  * so the page never flashes the wrong palette.
  */
@@ -13,8 +13,8 @@ const THEME_COOKIE = 'proofmesh_theme';
 const THEME_COLORS: Record<Theme, string> = { dark: '#0b0e0a', light: '#f6f3ea' };
 
 function readTheme(): Theme {
-  if (typeof document === 'undefined') return 'dark';
-  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  if (typeof document === 'undefined') return 'light';
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
 function writeTheme(theme: Theme): void {

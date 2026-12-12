@@ -144,15 +144,17 @@ describe('landing page', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/auth/github/session'))).toBe(false);
   });
 
-  it('toggles and persists the theme', async () => {
+  it('defaults to light and toggles and persists the theme', async () => {
+    delete document.documentElement.dataset.theme;
     mockHost(anonymousHost());
     renderAt('/');
     const header = screen.getByRole('banner');
+    fireEvent.click(within(header).getByRole('button', { name: '切换到暗色主题' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.cookie).toContain('proofmesh_theme=dark');
     fireEvent.click(within(header).getByRole('button', { name: '切换到亮色主题' }));
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.cookie).toContain('proofmesh_theme=light');
-    fireEvent.click(within(header).getByRole('button', { name: '切换到暗色主题' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
     await screen.findByText('44');
   });
 });
