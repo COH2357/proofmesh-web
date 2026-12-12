@@ -22,6 +22,7 @@ npm run dev
 
 | 链接 | 说明 |
 | --- | --- |
+| `/welcome` | 公开新手指南、角色与接入步骤、常见问题（控制台顶栏「帮助」） |
 | `http://localhost:4173/?token=dev-admin#live` | 管理员视角的集群概览（`?token=` 仅在 dev 生效） |
 | `#workbench` | 任务工作台 |
 | `#invite` / `/join#invite?code=…` | 成员接入与邀请兑换 |

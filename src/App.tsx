@@ -5,10 +5,11 @@
  *   /            console (#live | #workbench/<task> | #invite | #admin)
  *   /join, /join/form  legacy entry points → /#invite (the code lives in the fragment)
  *   /account     GitHub member center (its own full-page layout)
+ *   /welcome     public guide, independent of the Host and member session
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, matchPath, Route, Routes } from 'react-router-dom';
 import { SessionProvider, useApi, useSession } from '@/core/session';
 import { useConsoleRoute, type ConsoleRoute, type Destination } from '@/core/router';
 import { StatusMessage, UIProvider } from '@/core/ui';
@@ -23,6 +24,7 @@ import { WorkbenchView } from '@/features/workbench/WorkbenchView';
 import { AdminView } from '@/features/admin/AdminView';
 import { JoinView } from '@/features/join/JoinView';
 import { AccountPage } from '@/features/account/AccountPage';
+import { WelcomeBanner, WelcomeLink, WelcomePage } from '@/features/welcome/WelcomePage';
 
 const NAV: Array<{ id: Destination; label: string; Icon: typeof LiveIcon }> = [
   { id: 'live', label: '集群概览', Icon: LiveIcon },
@@ -123,7 +125,9 @@ function ConsoleApp() {
       <Masthead
         hostVersion={health?.version}
         showAuthForm={bootstrapReady && !bootstrap.github_enabled && route.tab !== 'admin'}
+        help={<WelcomeLink />}
       />
+      <WelcomeBanner />
       <SiteNotices />
       <DestinationNav route={route} />
       <StatusMessage />
@@ -152,6 +156,10 @@ function JoinRedirect() {
 }
 
 export default function App() {
+  // The guide opens as a standalone document. Don't bootstrap a member session
+  // or start any console polling, even for visitors with a saved token.
+  if (matchPath('/welcome', location.pathname)) return <WelcomePage />;
+
   return (
     <UIProvider>
       <BrowserRouter>

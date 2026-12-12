@@ -132,6 +132,7 @@ src/
 | `#admin`、path `/admin` | 管理员控制台 | 无 hash 时按路径兜底 |
 | `/join`、`/join/form` | 重定向 | 保留 `#invite?code=…`，等价 Engine 的 `location.replace("join/form"+hash)` |
 | `/account` | 个人中心 | Shadow DOM 全页 |
+| `/welcome` | 新手指南 | 静态公开页面，独立于成员会话，无需请求 Host 接口 |
 
 ### 3.4 数据流
 

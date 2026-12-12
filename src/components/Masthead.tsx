@@ -1,6 +1,6 @@
 /* Masthead: brand, host version, credential form, GitHub chip, theme switch. */
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useSession } from '@/core/session';
 import { paths } from '@/api/endpoints';
 import { useTheme } from '@/core/theme';
@@ -73,9 +73,10 @@ export function ThemeToggle() {
 export interface MastheadProps {
   hostVersion?: string | null;
   showAuthForm?: boolean;
+  help?: ReactNode;
 }
 
-export function Masthead({ hostVersion, showAuthForm = true }: MastheadProps) {
+export function Masthead({ hostVersion, showAuthForm = true, help }: MastheadProps) {
   const { bootstrap, signOutGithub } = useSession();
   const githubUser = bootstrap.github_username;
 
@@ -88,6 +89,7 @@ export function Masthead({ hostVersion, showAuthForm = true }: MastheadProps) {
       <span id="host-version" className="version">
         {hostVersion ? `v${hostVersion}` : ''}
       </span>
+      {help}
       {showAuthForm ? <AuthForm /> : null}
       {bootstrap.github_enabled ? (
         githubUser ? (
