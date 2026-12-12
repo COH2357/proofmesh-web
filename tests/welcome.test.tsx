@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { mockHost } from './helpers';
 import App from '../src/App';
 
 function visit(path: string) {
@@ -17,7 +18,7 @@ afterEach(() => {
 });
 
 describe('新手指南', () => {
-  it('首次进入显示提示，关闭后重访保持隐藏，仍可从顶栏帮助打开指南', () => {
+  it('首次进入显示提示，关闭后重访保持隐藏，仍可从顶栏帮助打开指南', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     visit('/#invite?code=example');
     const banner = screen.getByRole('complementary', { name: '首次使用提示' });
@@ -25,25 +26,26 @@ describe('新手指南', () => {
     fireEvent.click(within(banner).getByRole('button', { name: '关闭新手指南提示' }));
     expect(banner).not.toBeInTheDocument();
 
-    visit('/#invite');
+    visit('/join');
     expect(screen.queryByRole('complementary', { name: '首次使用提示' })).not.toBeInTheDocument();
     const help = screen.getByRole('link', { name: '帮助：新手指南' });
     visit(help.getAttribute('href')!);
-    expect(screen.getByRole('heading', { level: 1, name: '新手指南' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: '新手指南' })).toBeVisible();
   });
 
-  it('公开页面不探测会话或请求 Host，提供所有角色、接入步骤和常见问题', () => {
+  it('公开页面不探测会话或请求 Host，提供所有角色、接入步骤和常见问题', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     visit('/welcome');
+    await screen.findByRole('heading', { name: '新手指南' });
     for (const role of ['Prover', 'Verifier', 'Planner', 'Admin']) {
       expect(screen.getByText(role)).toBeVisible();
     }
-    expect(screen.getByRole('link', { name: '开始接入' })).toHaveAttribute('href', '/#invite');
+    expect(screen.getByRole('link', { name: '开始接入' })).toHaveAttribute('href', '/join');
     const steps = within(screen.getByRole('region', { name: '三步加入证明' })).getByRole('list');
     expect(steps).toHaveTextContent('GitHub 设备授权');
     expect(steps).toHaveTextContent('领取个人令牌');
-    for (const [name, href] of [['安装客户端', '/#invite'], ['授权并连接 Agent', '/#invite'], ['认领并提交任务', '/#workbench']]) {
+    for (const [name, href] of [['安装客户端', '/join'], ['授权并连接 Agent', '/join'], ['认领并提交任务', '/workbench']]) {
       const link = within(steps).getByRole('link', { name });
       expect(link).toHaveAttribute('href', href);
       expect(link).not.toHaveAttribute('target');
@@ -55,8 +57,9 @@ describe('新手指南', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('主仓文档在新标签页打开，不传递指南地址', () => {
+  it('主仓文档在新标签页打开，不传递指南地址', async () => {
     visit('/welcome');
+    await screen.findByRole('heading', { name: '新手指南' });
     const docs = within(screen.getByRole('navigation', { name: '项目文档' }));
     const paths = {
       文档导航: 'README.md#文档导航',
@@ -73,12 +76,14 @@ describe('新手指南', () => {
     }
   });
 
-  it('两个指南入口都在新标签页打开，不带走接入页暂存的邀请码或角色', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    visit('/#invite?code=example&scope=planner');
-    expect(location.hash).toBe('#invite');
-    expect(document.querySelector('#redeem-code')).toHaveValue('example');
-    expect(document.querySelector('#redeem-role-planner')).toBeChecked();
+  it('两个指南入口都在新标签页打开，不带走接入页暂存的邀请码或角色', async () => {
+    mockHost({
+      '/api/web/bootstrap': { body: { github_enabled: false } },
+      '/client-bundle.json': { status: 404, body: {} },
+    });
+    visit('/join#invite?code=example&scope=planner');
+    await waitFor(() => expect(screen.getByLabelText('邀请码')).toHaveValue('example'));
+    expect(screen.getByLabelText(/Planner/)).toBeChecked();
     for (const name of ['查看新手指南', '帮助：新手指南']) {
       const link = screen.getByRole('link', { name });
       expect(link).toHaveAttribute('href', '/welcome');
@@ -87,12 +92,12 @@ describe('新手指南', () => {
     }
   });
 
-  it('浏览器禁用存储时本次仍可关闭提示', () => {
+  it('浏览器禁用存储时本次仍可关闭提示', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('Storage disabled');
     });
-    visit('/#invite');
+    visit('/join');
     fireEvent.click(screen.getByRole('button', { name: '关闭新手指南提示' }));
     expect(screen.queryByRole('complementary', { name: '首次使用提示' })).not.toBeInTheDocument();
   });

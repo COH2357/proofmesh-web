@@ -8,6 +8,8 @@
 
 ## 1. 结论摘要
 
+公开指南 `/welcome` 独立于成员会话，不请求 Host。阅读或关闭后通过本机 `proofmesh_welcome_seen` 记录选择。
+
 | 项目 | 结果 |
 | --- | --- |
 | 剥离范围 | 控制台 SPA（`#live` / `#workbench` / `#invite` / `#admin`）、个人中心 `/account`、`/join` 与 `/join/form` 入口、KaTeX/markdown-it 资源、安装与接入提示词模板 |
@@ -132,7 +134,6 @@ src/
 | `#admin`、path `/admin` | 管理员控制台 | 无 hash 时按路径兜底 |
 | `/join`、`/join/form` | 重定向 | 保留 `#invite?code=…`，等价 Engine 的 `location.replace("join/form"+hash)` |
 | `/account` | 个人中心 | Shadow DOM 全页 |
-| `/welcome` | 新手指南 | 静态公开页面，独立于成员会话，无需请求 Host 接口 |
 
 ### 3.4 数据流
 

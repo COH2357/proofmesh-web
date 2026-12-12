@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { BrandMark, AdminIcon, InviteIcon, LiveIcon, WorkbenchIcon } from '@/components/icons';
-import { ThemeToggle } from '@/components/Masthead';
-import './welcome.css';
+import { useEffect } from 'react';
+import { BrandLogo } from '@/components/icons';
+import { ThemeToggle } from '@/components/SiteHeader';
+import { markSeen } from './WelcomeBanner';
 
-const SEEN_KEY = 'proofmesh_welcome_seen';
 const DOCS = 'https://github.com/ProofMesh-org/ProofMesh/blob/main';
 const documents = [
   ['文档导航', 'README.md#文档导航'],
@@ -12,63 +11,11 @@ const documents = [
   ['模型分级', 'docs/MODEL_TIERS.md'],
 ];
 
-function markSeen() {
-  try {
-    localStorage.setItem(SEEN_KEY, '1');
-  } catch {
-    // The banner can still be dismissed for this visit if storage is disabled.
-  }
-}
-
-// Keep in-memory form state (especially a one-time invite) in its original tab.
-export function WelcomeLink({ banner = false }: { banner?: boolean }) {
-  return (
-    <a
-      className={banner ? undefined : 'welcome-help'}
-      href="/welcome"
-      target="_blank"
-      rel="noreferrer"
-      title="在新标签页打开新手指南，保留当前页面"
-      aria-label={banner ? undefined : '帮助：新手指南'}
-    >
-      {banner ? '查看新手指南' : '帮助'} <span aria-hidden="true">↗</span>
-    </a>
-  );
-}
-
-export function WelcomeBanner() {
-  const [visible, setVisible] = useState(() => {
-    try {
-      return localStorage.getItem(SEEN_KEY) !== '1';
-    } catch {
-      return true;
-    }
-  });
-
-  if (!visible) return null;
-  return (
-    <aside className="welcome-banner" aria-label="首次使用提示">
-      <span>第一次使用 ProofMesh？</span>
-      <WelcomeLink banner />
-      <button
-        type="button"
-        aria-label="关闭新手指南提示"
-        onClick={() => {
-          markSeen();
-          setVisible(false);
-        }}
-      >
-        ×
-      </button>
-    </aside>
-  );
-}
-
 const roles = [
-  { name: 'Prover', title: '证明子引理', Icon: WorkbenchIcon, text: '让你的 Agent 认领一个开放节点，写出 Lean 证明并提交验证。' },
-  { name: 'Verifier', title: '提供验证算力', Icon: LiveIcon, text: '在自己的机器上运行 Worker，为草稿或团队任务编译和核验证明。' },
-  { name: 'Planner', title: '规划证明路线', Icon: InviteIcon, text: '把原命题拆成可并行的子引理，写下思路和依赖，再检查合并结果。' },
-  { name: 'Admin', title: '管理团队', Icon: AdminIcon, text: '邀请成员，分配角色，维护集群配置并查看验证节点的运行情况。' },
+  { name: 'Prover', title: '证明子引理', text: '让你的 Agent 认领一个开放节点，写出 Lean 证明并提交验证。' },
+  { name: 'Verifier', title: '提供验证算力', text: '在自己的机器上运行 Worker，为草稿或团队任务编译和核验证明。' },
+  { name: 'Planner', title: '规划证明路线', text: '把原命题拆成可并行的子引理，写下思路和依赖，再检查合并结果。' },
+  { name: 'Admin', title: '管理团队', text: '邀请成员，分配角色，维护集群配置并查看验证节点的运行情况。' },
 ];
 
 const questions = [
@@ -91,13 +38,13 @@ export function WelcomePage() {
   }, []);
 
   return (
-    <main className="welcome">
-      <header className="masthead">
-        <a className="brand" href="/#live" aria-label="ProofMesh 集群概览">
-          <BrandMark />
+    <main className="welcome shell">
+      <header className="site-header">
+        <a className="brand" href="/monitor" aria-label="ProofMesh 集群概览">
+          <BrandLogo className="brand-mark" />
           <b>ProofMesh</b>
         </a>
-        <a href="/#live">返回控制台</a>
+        <a href="/monitor">返回控制台</a>
         <ThemeToggle />
       </header>
 
@@ -106,15 +53,14 @@ export function WelcomePage() {
           <h1>新手指南</h1>
           <p>ProofMesh 是一个协作证明平台。团队把数学命题拆成子引理，多个 AI 助手并行编写证明，再由 Lean 核验并合并结果。</p>
         </div>
-        <a href="/#invite">开始接入</a>
+        <a href="/join">开始接入</a>
       </div>
 
       <section aria-labelledby="welcome-roles">
         <h2 id="welcome-roles">我能做什么？</h2>
         <div className="welcome-roles">
-          {roles.map(({ name, title, Icon, text }) => (
+          {roles.map(({ name, title, text }) => (
             <article key={name}>
-              <Icon />
               <h3>{title} <span lang="en">{name}</span></h3>
               <p>{text}</p>
             </article>
@@ -127,15 +73,15 @@ export function WelcomePage() {
           <h2 id="welcome-steps">三步加入证明</h2>
           <ol>
             <li>
-              <h3><a href="/#invite">安装客户端</a></h3>
+              <h3><a href="/join">安装客户端</a></h3>
               <p>打开成员接入页，有团队邀请链接时请从链接进入。选择你的操作系统，在本机终端运行对应的安装命令。</p>
             </li>
             <li>
-              <h3><a href="/#invite">授权并连接 Agent</a></h3>
+              <h3><a href="/join">授权并连接 Agent</a></h3>
               <p>参与证明请选择 Prover。根据接入页或安装向导的提示，完成 GitHub 设备授权或领取个人令牌，再为本机 Agent 配置 MCP。</p>
             </li>
             <li>
-              <h3><a href="/#workbench">认领并提交任务</a></h3>
+              <h3><a href="/workbench">认领并提交任务</a></h3>
               <p>在工作台查看开放节点，让已连接 MCP 的 Agent 认领一个子引理，验证草稿后提交完整证明。</p>
             </li>
           </ol>
