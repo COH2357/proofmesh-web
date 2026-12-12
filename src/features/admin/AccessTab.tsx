@@ -19,7 +19,6 @@ import { formatTimestamp, hasVerifierRole } from './utils';
 const INVITE_ROLE_CHOICES: Array<{ id: string; label: string; hint: string }> = [
   { id: 'prover', label: 'Prover', hint: '自动领题与协同探索' },
   { id: 'planner', label: 'Planner', hint: '数学建题与拆解（高级链接）' },
-  { id: 'verifier', label: 'Verifier', hint: '贡献 Lean 算力' },
 ];
 
 function inviteStatus(invite: InviteRecord): { label: string; tone: 'flesh' | 'pit' | 'muted' } {
@@ -53,7 +52,7 @@ export function AccessTab() {
   const filterInputRef = useRef<HTMLInputElement>(null);
 
   /* Invite creation form state. */
-  const [selectedRoles, setSelectedRoles] = useState<string[]>(['prover']);
+  const [inviteRole, setInviteRole] = useState('prover');
   const [maxUses, setMaxUses] = useState('20');
   const [expiresHours, setExpiresHours] = useState('48');
   const [note, setNote] = useState('');
@@ -112,21 +111,12 @@ export function AccessTab() {
     });
   }, [invites, redeemersByInvite, needle]);
 
-  const toggleRole = (roleId: string) => {
-    setSelectedRoles((current) => {
-      if (current.includes(roleId)) {
-        return current.filter((item) => item !== roleId);
-      }
-      return [...current, roleId];
-    });
-  };
-
   const handleCreateInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (createBusy) return;
     setCreateError('');
-    if (selectedRoles.length === 0) {
-      setCreateError('请至少选择一个角色。');
+    if (new TextEncoder().encode(note.trim()).length > 240) {
+      setCreateError('备注不能超过 240 个 UTF-8 字节。');
       return;
     }
     const usesNum = Number(maxUses);
@@ -142,8 +132,8 @@ export function AccessTab() {
     setCreateBusy(true);
     try {
       const result = await commands.createInvite(client, {
-        role: selectedRoles[0],
-        roles: selectedRoles,
+        role: inviteRole,
+        roles: [inviteRole],
         max_uses: usesNum,
         expires_hours: hoursNum,
         note: note.trim(),
@@ -465,14 +455,16 @@ export function AccessTab() {
 
         <form className="stack" onSubmit={(event) => void handleCreateInvite(event)}>
           <div className="field">
-            <span className="field-label">授予角色</span>
+            <span className="field-label">邀请范围</span>
             <div className="admin-role-group" role="group" aria-label="邀请码角色">
               {INVITE_ROLE_CHOICES.map((choice) => (
                 <label key={choice.id} className="checkbox-row">
                   <input
-                    type="checkbox"
-                    checked={selectedRoles.includes(choice.id)}
-                    onChange={() => toggleRole(choice.id)}
+                    type="radio"
+                    name="invite-role"
+                    value={choice.id}
+                    checked={inviteRole === choice.id}
+                    onChange={() => setInviteRole(choice.id)}
                   />
                   <span>
                     {choice.label}
@@ -482,7 +474,7 @@ export function AccessTab() {
               ))}
             </div>
             <span className="field-hint">
-              普通成员默认勾选 Prover，需建题拆题选 Planner；具体允许的角色组合以当前 Host 策略为准。
+              每个邀请码只选一种范围。需要建题和拆题时选 Planner。两种邀请均可在加入时勾选 Verifier 参与草稿验证。
             </span>
           </div>
 

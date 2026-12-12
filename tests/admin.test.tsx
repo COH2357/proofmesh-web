@@ -461,6 +461,15 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
     expect(await screen.findByText('pmi_…ha01')).toBeInTheDocument();
     expect(screen.getByText('pm_…e2f3')).toBeInTheDocument();
 
+    const scopes = within(screen.getByRole('group', { name: '邀请码角色' }));
+    expect(scopes.getAllByRole('radio')).toHaveLength(2);
+    fireEvent.click(scopes.getByRole('radio', { name: /Planner/ }));
+    expect(scopes.getByRole('radio', { name: /Prover/ })).not.toBeChecked();
+    fireEvent.click(scopes.getByRole('radio', { name: /Prover/ }));
+    fireEvent.change(screen.getByLabelText('备注'), { target: { value: '成'.repeat(81) } });
+    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
+    expect(await screen.findByText(/备注不能超过 240/)).toBeInTheDocument();
+
     /* Create invite (201) -> shows one-time secret card + full join URL + CopyButton */
     fireEvent.change(screen.getByLabelText('最大使用次数'), { target: { value: '5' } });
     fireEvent.change(screen.getByLabelText('有效期（小时）'), { target: { value: '12' } });
@@ -468,6 +477,10 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
     fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
 
     expect(await screen.findByText('pmi_secret_once_9999')).toBeInTheDocument();
+    const issued = calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/invites');
+    expect(issued.map((c) => c.body)).toEqual([
+      { role: 'prover', roles: ['prover'], max_uses: 5, expires_hours: 12, note: '测试批' },
+    ]);
     expect(screen.getByText(/\/join#invite\?code=pmi_secret_once_9999&scope=prover/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '复制邀请码' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '复制邀请链接' })).toBeInTheDocument();

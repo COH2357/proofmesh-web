@@ -887,6 +887,22 @@ describe('v2 · invites, redeemed tokens and token trust', () => {
     assert.equal((await api.post('/api/admin/invites/inv_nope/revoke', {})).status, 404);
   });
 
+  it('accepts an ordinary invite for Prover and draft verification without granting Planner', async () => {
+    const created = await api.post('/api/admin/invites', { role: 'prover', roles: ['prover'], max_uses: 2 });
+    assert.equal(created.status, 201);
+    const code = created.body.code;
+    const roles = ['prover', 'verifier'];
+    const rejected = await api.post('/api/invites/redeem', { code, member_id: 'A.b', roles: ['planner'] }, null);
+    assert.equal(rejected.status, 403);
+    const redeemed = await api.post('/api/invites/redeem', { code, member_id: 'A.b', roles }, null);
+    assert.equal(redeemed.status, 201);
+    assert.equal(redeemed.body.role, 'prover');
+    assert.deepEqual(redeemed.body.roles, ['draft_verifier', 'prover']);
+    const joined = await api.post('/auth/github/account', { code, member_id: 'Z', roles }, null);
+    assert.equal(joined.status, 200);
+    assert.deepEqual(joined.body.roles, ['draft_verifier', 'prover']);
+  });
+
   it('persists trust changes and validates trust, invite and redeem bodies', async () => {
     const trusted = await api.post('/api/admin/tokens/tok_dyn2/trust', { trusted: true });
     assert.ok(trusted.body.roles.includes('trusted_verifier'));

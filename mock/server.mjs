@@ -2024,11 +2024,21 @@ function consumeInvite(code, requestedRoles) {
   if (!record || record.revoked_at || !record.active || record.uses_count >= record.max_uses || (record.expires_at != null && record.expires_at <= now())) {
     fail(403, 'invite is invalid, expired or used up');
   }
-  const roles = requestedRoles && requestedRoles.length ? requestedRoles : record.roles;
-  if (roles.some((role) => !record.roles.includes(role))) fail(403, 'invite does not grant the requested roles');
+  // Host resolve_redeemed_roles: the invitation selects scope, not an exact role list.
+  const requested = requestedRoles ?? [record.role];
+  if (!requested.length) fail(400, 'select at least one role');
+  const allowed = record.role === 'planner'
+    ? ['planner', 'prover', 'verifier']
+    : ['prover', 'verifier', 'draft_verifier'];
+  if (requested.some((role) => !allowed.includes(role))) fail(403, 'invite does not grant the requested roles');
+  const roles = [];
+  if (requested.includes('planner')) roles.push('planner');
+  else if (requested.includes('prover')) roles.push('prover');
+  if (requested.includes('verifier') || requested.includes('draft_verifier')) roles.push('draft_verifier');
+  const role = roles[0];
   record.uses_count += 1;
   if (record.uses_count >= record.max_uses) record.active = false;
-  return { record, roles };
+  return { record, role, roles: roles.sort() };
 }
 
 function validateMemberId(value) {
@@ -2049,11 +2059,11 @@ function postRedeem(ctx) {
   if (RESERVED_MEMBERS.includes(memberId)) fail(409, `member_id ${memberId} is reserved`);
   const requested = optStringList(body, 'roles');
   if (requested && requested.some((role) => !MEMBER_ROLES.has(role))) fail(400, 'unknown role');
-  const { record, roles } = consumeInvite(code, requested);
+  const { record, role, roles } = consumeInvite(code, requested);
   const serial = STATE.nextToken++;
   const tokenId = `tok_mock${String(serial).padStart(3, '0')}`;
   const token = `pm_mock_${memberId}_${String(serial).padStart(3, '0')}`;
-  const tokenRow = tokenRecord({ token_id: tokenId, token_hint: `pm_…${token.slice(-4)}`, member_id: memberId, role: roles[0], roles, invite_id: record.invite_id, created_at: now() });
+  const tokenRow = tokenRecord({ token_id: tokenId, token_hint: `pm_…${token.slice(-4)}`, member_id: memberId, role, roles, invite_id: record.invite_id, created_at: now() });
   STATE.tokens.push(tokenRow);
   STATE.issuedTokens.set(token, tokenId);
   return send(ctx, 201, {
@@ -2062,7 +2072,7 @@ function postRedeem(ctx) {
     token_id: tokenId,
     token_hint: tokenRow.token_hint,
     member_id: memberId,
-    role: roles[0],
+    role,
     roles,
     invite_id: record.invite_id,
     trusted_verifier: roles.includes('trusted_verifier'),
@@ -2145,6 +2155,7 @@ function postInvite(ctx) {
     else expiresHours = body.expires_hours;
   }
   const note = optString(body, 'note', { max: 240 }) ?? '';
+  if (Buffer.byteLength(note) > 240) fail(400, 'invalid note (maximum 240 bytes)');
   const serial = STATE.nextInvite++;
   const code = `pmi_mock${String(serial).padStart(4, '0')}`;
   const record = inviteRecord({
