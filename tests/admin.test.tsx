@@ -312,7 +312,7 @@ describe('Tab 1: Overview & operations', () => {
       const maintCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/maintenance');
       expect(maintCall?.body).toEqual({ enabled: true });
     });
-    expect(await screen.findByText('维护模式已开启')).toBeInTheDocument();
+    expect(await screen.findByText('维护模式已开启', { selector: '.badge' })).toBeInTheDocument();
 
     /* Hot config reload: confirm modal -> POST /api/admin/reload */
     fireEvent.click(screen.getByRole('button', { name: '热重载配置' }));
@@ -763,6 +763,41 @@ describe('Tab 4: Verifiers & health events', () => {
 });
 
 describe('Tab 5: GitHub team management', () => {
+  it('promotes draft devices without revoking credentials, even after conflicts or invalid responses', async () => {
+    const member = { login: 'proofsmith', github_id: 4410, member_id: 'bob', roles: ['prover', 'draft_verifier'] };
+    const path = '/api/admin/github/promote-verifier';
+    let attempt = 0;
+    const { calls } = mockHost(adminBaseRoutes({
+      '/api/admin/github': () => ({ body: { members: [member] } }),
+      [`POST ${path}`]: () => {
+        attempt += 1;
+        if (attempt === 1) return { status: 409, body: { error: 'refresh the membership' } };
+        if (attempt === 2) return { body: { promoted_devices: -1 } };
+        member.roles = ['prover', 'trusted_verifier'];
+        return { body: { promoted_devices: 2 } };
+      },
+    }));
+    renderAdmin('/admin?tab=github');
+    fireEvent.click(await screen.findByRole('button', { name: '调整角色' }));
+    const form = within(await screen.findByRole('dialog'));
+    expect(form.getByRole('button', { name: '保存角色' })).toBeDisabled();
+    fireEvent.change(form.getByLabelText('验证算力角色'), { target: { value: 'trusted_verifier' } });
+    expect(form.getByText(/保留现有设备凭据/)).toBeInTheDocument();
+    const submit = form.getByRole('button', { name: '确认提升' });
+    fireEvent.click(submit);
+    expect(await form.findByText(/refresh the membership/)).toBeInTheDocument();
+    fireEvent.click(submit);
+    expect(await form.findByText(/Host 未确认提升结果/)).toBeInTheDocument();
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.filter((call) => call.path === path)).toHaveLength(3);
+    expect(calls.find((call) => call.path === path)?.body).toEqual({
+      github_id: 4410, member_id: 'bob', expected_roles: ['prover', 'draft_verifier'],
+    });
+    expect(calls.some((call) => call.method === 'POST' && call.path === '/api/admin/github')).toBe(false);
+    expect(await screen.findByText('trusted_verifier')).toBeInTheDocument();
+  });
+
   it('approves pending requests with confirm, searches bound members, and adjusts/removes members', async () => {
     const { calls } = mockHost(
       adminBaseRoutes({

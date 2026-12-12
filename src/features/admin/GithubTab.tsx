@@ -112,6 +112,13 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
     }
   };
 
+  const originalRoles = parseRoles(editingMember?.roles);
+  const originalPrimary = originalRoles.find((role) => ['prover', 'planner', 'admin'].includes(role)) ?? '';
+  const originalVerifier = originalRoles.find((role) => ['verifier', 'draft_verifier', 'trusted_verifier'].includes(role)) ?? '';
+  const unchanged = primaryRole === originalPrimary && verifierRole === originalVerifier;
+  const promote = primaryRole === originalPrimary &&
+    originalVerifier === 'draft_verifier' && verifierRole === 'trusted_verifier';
+
   const openRoleModal = (member: GithubBinding) => {
     const roles = parseRoles(member.roles);
     setEditingMember(member);
@@ -122,7 +129,7 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
 
   const saveMemberRoles = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!editingMember || roleBusy) return;
+    if (!editingMember || roleBusy || unchanged) return;
     const nextRoles = [primaryRole, verifierRole].filter(Boolean);
     if (nextRoles.length === 0) {
       setRoleError('请至少保留一项角色；如需停用成员，请使用解绑/移除操作。');
@@ -131,13 +138,24 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
     setRoleError('');
     setRoleBusy(true);
     try {
-      await commands.githubAdmin(client, {
-        action: 'roles',
-        github_id: editingMember.github_id,
-        member_id: editingMember.member_id,
-        roles: nextRoles,
-      });
-      toast.show(`已更新 ${editingMember.member_id} 的角色`, { tone: 'success' });
+      const { github_id, member_id } = editingMember;
+      if (promote) {
+        const result = await commands.promoteGithubVerifier(client, {
+          github_id,
+          member_id,
+          expected_roles: originalRoles,
+        });
+        const count = result?.promoted_devices;
+        if (!Number.isSafeInteger(count) || count < 0) {
+          throw new Error('Host 未确认提升结果，请刷新成员列表并检查 Host 版本。');
+        }
+        toast.show(count ? '已提升验证权限，等待设备心跳' : '成员已获可信验证权限，当前没有草稿验证设备', {
+          tone: 'success',
+        });
+      } else {
+        await commands.githubAdmin(client, { action: 'roles', github_id, member_id, roles: nextRoles });
+        toast.show(`已更新 ${member_id} 的角色`, { tone: 'success' });
+      }
       setEditingMember(null);
       refreshAll();
     } catch (err) {
@@ -154,7 +172,7 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
     if (busyKey) return;
     const ok = await confirm({
       title: '解绑并移除团队成员',
-      body: `确认移除 @${member.login}（成员 ${member.member_id}）的团队角色并停用其旧凭据？`,
+      body: `确认移除 @${member.login}（成员 ${member.member_id}）的团队角色并停用其全部设备凭据？`,
       confirmLabel: '确认移除',
       tone: 'danger',
     });
@@ -494,8 +512,8 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
             >
               取消
             </button>
-            <button type="submit" form="admin-github-role-form" className="button button-primary button-small" disabled={roleBusy}>
-              {roleBusy ? '保存中…' : '保存角色'}
+            <button type="submit" form="admin-github-role-form" className="button button-primary button-small" disabled={roleBusy || unchanged}>
+              {roleBusy ? '保存中…' : promote ? '确认提升' : '保存角色'}
             </button>
           </>
         }
@@ -536,6 +554,13 @@ export function GithubTab({ onRefreshOverview }: GithubTabProps) {
                 <option value="trusted_verifier">trusted_verifier</option>
               </select>
             </label>
+            {!unchanged && (
+              <p className="hint">
+                {promote
+                  ? '将该账号全部草稿验证设备提升为可信，保留现有设备凭据、Prover 会话和仅验证本人草稿的设置。下次心跳生效。'
+                  : '保存此变更将停用该成员全部设备凭据，成员需要重新授权。'}
+              </p>
+            )}
             {roleError ? (
               <p className="field-error" role="alert">
                 {roleError}
