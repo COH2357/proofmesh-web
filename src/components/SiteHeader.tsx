@@ -8,6 +8,8 @@ import { useTheme } from '@/core/theme';
 import { BrandLogo, GithubMark, MoonIcon, SunIcon } from './icons';
 
 export function SiteHeader() {
+  const { isAdmin } = useSession();
+
   return (
     <header className="site-header">
       <Link className="brand" to="/" aria-label="ProofMesh 首页">
@@ -19,6 +21,9 @@ export function SiteHeader() {
           首页
         </NavLink>
         <NavLink to="/monitor">监控</NavLink>
+        <NavLink to="/workbench">工作台</NavLink>
+        <NavLink to="/join">接入</NavLink>
+        {isAdmin ? <NavLink to="/admin">管理</NavLink> : null}
       </nav>
       <div className="header-actions">
         <AuthControl />
@@ -85,7 +90,9 @@ function TokenAuth() {
   if (token) {
     return (
       <div className="account-chip">
-        <span className="account-name">{health?.member_id || '令牌已连接'}</span>
+        <Link to="/account" className="account-name" title="个人中心">
+          {health?.member_id || '令牌已连接'}
+        </Link>
         <button type="button" className="text-button" onClick={() => setToken('')}>
           退出
         </button>

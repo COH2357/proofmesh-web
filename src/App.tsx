@@ -1,24 +1,60 @@
 /* Routes.
  *
- *   /                       landing page
- *   /monitor                cluster monitor
- *   /auth/github/account    account page (GitHub OAuth landing, `#welcome`); the
+ *   /                       landing page (lightweight eager entry)
+ *   /monitor                cluster monitor (?tab=overview|tasks|models|leaderboard)
+ *   /workbench              proof workbench directory
+ *   /workbench/:taskId      proof workbench task detail
+ *   /join, /join/form       onboarding wizard, verifier enrollment & invite redeem
+ *   /auth/github/account    account page (GitHub OAuth landing, `#welcome`)
  *   /account                same page under a short alias
+ *   /admin                  admin console (?tab=overview|access|config|verifiers|github|goldbach)
  *
- * Earlier console URLs (/live, /status, /#live…) lead to the monitor; any other
- * path, including the retired /join, /admin and #workbench links, lands home.
+ * Legacy path & hash bookmarks (/live, /status, /tasks, /#live…, /#workbench…,
+ * /#invite…, /#admin) redirect seamlessly to their canonical routes.
  */
 
-import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Suspense, lazy, useEffect } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import { SITE } from '@/config/site';
 import { useSiteNotices } from '@/core/notices';
 import { SessionProvider, useSession } from '@/core/session';
 import { SiteHeader } from '@/components/SiteHeader';
 import { ConfirmProvider, SiteNoticeBar, ToastProvider } from '@/components/ui';
-import { AccountPage } from '@/pages/AccountPage';
 import { HomePage } from '@/pages/HomePage';
-import { MonitorPage } from '@/pages/MonitorPage';
+
+const MonitorPage = lazy(() =>
+  import('@/pages/MonitorPage').then((module) => ({ default: module.MonitorPage })),
+);
+const WorkbenchPage = lazy(() =>
+  import('@/pages/WorkbenchPage').then((module) => ({ default: module.WorkbenchPage })),
+);
+const JoinPage = lazy(() =>
+  import('@/pages/JoinPage').then((module) => ({ default: module.JoinPage })),
+);
+const AccountPage = lazy(() =>
+  import('@/pages/AccountPage').then((module) => ({ default: module.AccountPage })),
+);
+const AdminPage = lazy(() =>
+  import('@/pages/AdminPage').then((module) => ({ default: module.AdminPage })),
+);
+
+function PageFallback() {
+  return (
+    <div className="page-loading" role="status" aria-busy="true">
+      <div className="card skeleton-card" />
+      <span className="sr-only">正在加载页面…</span>
+    </div>
+  );
+}
 
 function Layout() {
   const notices = useSiteNotices();
@@ -30,7 +66,9 @@ function Layout() {
       <SiteHeader />
       <SiteNoticeBar notices={notices} />
       <main id="content" tabIndex={-1}>
-        <Outlet />
+        <Suspense fallback={<PageFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
       <SiteFooter />
     </div>
@@ -42,22 +80,64 @@ function SiteFooter() {
   return (
     <footer className="site-footer">
       <span>ProofMesh{bootstrap.version ? ` · Host v${bootstrap.version}` : ''}</span>
-      <a href={SITE.repository} target="_blank" rel="noreferrer">
-        GitHub
-      </a>
+      <div className="footer-links">
+        <a href={SITE.feedbackUrl} target="_blank" rel="noreferrer">
+          问题反馈
+        </a>
+        <a href={SITE.repository} target="_blank" rel="noreferrer">
+          GitHub
+        </a>
+      </div>
     </footer>
   );
 }
 
-/** `/#live…` bookmarks from the previous console open the monitor. */
+/** Resolves legacy hash console bookmarks (`/#live…`, `/#workbench…`, `/#invite…`, `/#admin`)
+ *  to their canonical path routes while preserving invite query parameters. */
+export function resolveLegacyHash(hash: string, search: string): string | null {
+  if (!hash) return null;
+  if (/^#live(\/|$|\?)/.test(hash)) return '/monitor';
+
+  const wbMatch = /^#workbench(?:\/([^?]*))?(?:\?.*)?$/.exec(hash);
+  if (wbMatch) {
+    const rawTask = wbMatch[1]?.replace(/\/+$/, '') ?? '';
+    if (!rawTask) return '/workbench';
+    let decoded = rawTask;
+    try {
+      decoded = decodeURIComponent(rawTask);
+    } catch {
+      /* keep raw segment if percent-encoding is malformed */
+    }
+    return `/workbench/${encodeURIComponent(decoded)}`;
+  }
+
+  if (/^#invite(\/|$|\?)/.test(hash)) {
+    return `/join${search}${hash}`;
+  }
+
+  const adminMatch = /^#admin(?:\/[^?]*)?(\?.*)?$/.exec(hash);
+  if (adminMatch) {
+    return `/admin${adminMatch[1] ?? ''}`;
+  }
+
+  return null;
+}
+
+/** `/` entry: redirects legacy hash bookmarks or renders the minimalist HomePage. */
 function Home() {
-  const { hash } = useLocation();
+  const { hash, search } = useLocation();
   const navigate = useNavigate();
-  const legacyLive = /^#live(\/|$)/.test(hash);
+  const legacyTarget = resolveLegacyHash(hash, search);
   useEffect(() => {
-    if (legacyLive) navigate('/monitor', { replace: true });
-  }, [legacyLive, navigate]);
-  return legacyLive ? null : <HomePage />;
+    if (legacyTarget) navigate(legacyTarget, { replace: true });
+  }, [legacyTarget, navigate]);
+  return legacyTarget ? null : <HomePage />;
+}
+
+function TaskAliasRedirect() {
+  const { taskId } = useParams<{ taskId?: string }>();
+  if (!taskId) return <Navigate to="/workbench" replace />;
+  return <Navigate to={`/workbench/${encodeURIComponent(taskId)}`} replace />;
 }
 
 export default function App() {
@@ -70,8 +150,15 @@ export default function App() {
               <Route element={<Layout />}>
                 <Route index element={<Home />} />
                 <Route path="monitor" element={<MonitorPage />} />
+                <Route path="workbench" element={<WorkbenchPage />} />
+                <Route path="workbench/:taskId" element={<WorkbenchPage />} />
+                <Route path="tasks" element={<Navigate to="/workbench" replace />} />
+                <Route path="tasks/:taskId" element={<TaskAliasRedirect />} />
+                <Route path="join" element={<JoinPage />} />
+                <Route path="join/form" element={<JoinPage />} />
                 <Route path="auth/github/account" element={<AccountPage />} />
                 <Route path="account" element={<AccountPage />} />
+                <Route path="admin" element={<AdminPage />} />
                 <Route path="live" element={<Navigate to="/monitor" replace />} />
                 <Route path="status" element={<Navigate to="/monitor" replace />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

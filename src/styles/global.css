@@ -223,6 +223,7 @@ main:focus {
 
 .site-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
 }
 
@@ -232,6 +233,7 @@ main:focus {
   color: var(--muted);
   font-size: 14px;
   text-decoration: none;
+  white-space: nowrap;
   transition: color var(--speed) var(--ease), background-color var(--speed) var(--ease);
 }
 
@@ -254,12 +256,21 @@ main:focus {
 .site-footer {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  gap: 10px 16px;
   padding-block: 26px 36px;
   color: var(--subtle);
   font-size: 12.5px;
   letter-spacing: 0.01em;
+}
+
+.footer-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
 }
 
 .site-footer::before {
@@ -313,6 +324,12 @@ main:focus {
 
 .button:active {
   transform: translateY(1px);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .button svg {
@@ -593,6 +610,12 @@ main:focus {
   flex: 1;
   height: 16px;
   border-radius: 6px;
+}
+
+.page-loading {
+  display: grid;
+  gap: 20px;
+  padding-top: 48px;
 }
 
 /* ---------------------------------- home ----------------------------------- */
@@ -1179,6 +1202,11 @@ main:focus {
 /* -------------------------------- responsive ------------------------------- */
 
 @media (max-width: 800px) {
+  .site-header {
+    flex-wrap: wrap;
+    gap: 12px 20px;
+  }
+
   .home-grid,
   .monitor-grid,
   .verifier-detail {
@@ -1187,6 +1215,14 @@ main:focus {
 
   .hero {
     padding: 56px 0 56px;
+  }
+}
+
+@media (max-width: 680px) {
+  .site-nav {
+    order: 3;
+    width: 100%;
+    gap: 4px;
   }
 }
 
@@ -1204,13 +1240,23 @@ main:focus {
 
   .site-header {
     flex-wrap: wrap;
-    gap: 12px 16px;
+    gap: 12px 14px;
     padding-block: 16px;
   }
 
   .site-nav {
     order: 3;
     width: 100%;
+    gap: 4px;
+  }
+
+  .site-nav a {
+    padding: 5px 10px;
+    font-size: 13.5px;
+  }
+
+  .account-name {
+    max-width: 8.5em;
   }
 
   .card {
@@ -1257,6 +1303,10 @@ main:focus {
 
   .page-head {
     padding-top: 32px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   }
 
   .stat-value {
@@ -1740,6 +1790,7 @@ main:focus {
   font-weight: 500;
   letter-spacing: 0.02em;
   vertical-align: bottom;
+  white-space: nowrap;
 }
 
 .data-table thead th[aria-sort] {

@@ -25,6 +25,8 @@ export const SITE = {
    */
   fallbackInstallerOrigin: 'https://proofmesh.goldbach.tech',
   repository: 'https://github.com/ProofMesh-org/ProofMesh',
+  /** Static bug-report URL (web#77: never append current path, query or credentials). */
+  feedbackUrl: 'https://github.com/ProofMesh-org/ProofMesh/issues/new?template=bug_report.yml',
   community: {
     qqGroup: '839963861',
     qqJoinUrl: 'https://qm.qq.com/q/QOqRXRIByy',
