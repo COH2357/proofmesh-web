@@ -23,6 +23,7 @@ import { useTheme } from '@/core/theme';
 import { errorMessage } from '@/api/client';
 import { commands, paths, reads } from '@/api/endpoints';
 import { BrandMark, SunMoonGlyph } from '@/components/icons';
+import { MemberRoles } from '../join/MemberRoles';
 import accountCss from './account.css?inline';
 
 /** Wider side gutters, matching the console override in src/styles/app.css. */
@@ -43,6 +44,7 @@ interface AccountData {
   devices: Array<{ id: string | number; name: string; role: string }>;
   member_id?: string | null;
   pending?: string | null;
+  verifier_mode?: string;
   roles: string[];
 }
 
@@ -323,7 +325,9 @@ function AccountView({ api, theme, onToggleTheme }: { api: ApiClient; theme: str
               检查绑定状态
             </button>
           </section>
-          <JoinForm hidden={Boolean(account?.member_id)} onSubmit={(payload) => void submit(payload)} />
+          {account && !account.member_id && (
+            <JoinForm remoteVerifier={account.verifier_mode !== 'local'} onSubmit={(payload) => void submit(payload)} />
+          )}
           <a className="tile" id="workbench" href="/#workbench" hidden={!account?.member_id}>
             进入工作台 →
           </a>
@@ -506,48 +510,47 @@ function BindForm({ hidden, onSubmit }: { hidden: boolean; onSubmit: (token: str
 }
 
 function JoinForm({
-  hidden,
   onSubmit,
+  remoteVerifier,
 }: {
-  hidden: boolean;
+  remoteVerifier: boolean;
   onSubmit: (payload: { code: string; member_id: string; roles: string[] }) => void;
 }) {
   const [code, setCode] = useState(() => sessionStorage.getItem('proofmesh_github_invite') || '');
   const [memberId, setMemberId] = useState('');
-  const [role, setRole] = useState('prover');
+  const [selected, setSelected] = useState(['prover']);
+  const [ordinary, setOrdinary] = useState(() => sessionStorage.getItem('proofmesh_invite_scope') === 'prover');
 
   useEffect(() => {
-    if (sessionStorage.getItem('proofmesh_github_invite')) sessionStorage.removeItem('proofmesh_github_invite');
+    sessionStorage.removeItem('proofmesh_github_invite');
+    sessionStorage.removeItem('proofmesh_invite_scope');
   }, []);
 
   return (
     <form
       className="tile"
       id="join"
-      hidden={hidden}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit({ code, member_id: memberId, roles: [role] });
+        if (!selected.length) return;
+        const roles = new Set(selected.map((role) => role === 'researcher' ? 'prover' : role));
+        onSubmit({ code, member_id: memberId, roles: [...roles] });
       }}
     >
       <h2>使用团队邀请加入</h2>
       <label>
         邀请码
-        <input type="password" name="code" required value={code} onChange={(event) => setCode(event.target.value)} />
+        <input type="password" name="code" required value={code} onChange={(event) => {
+          setCode(event.target.value);
+          setOrdinary(false);
+        }} />
       </label>
       <label>
         成员 ID
         <input name="member_id" required value={memberId} onChange={(event) => setMemberId(event.target.value)} />
       </label>
-      <label>
-        角色
-        <select name="role" value={role} onChange={(event) => setRole(event.target.value)}>
-          <option>prover</option>
-          <option>planner</option>
-          <option>verifier</option>
-        </select>
-      </label>
-      <button type="submit">加入团队</button>
+      <MemberRoles selected={selected} onChange={setSelected} ordinaryInvite={ordinary} remoteVerifier={remoteVerifier} />
+      <button type="submit" disabled={!selected.length}>加入团队</button>
     </form>
   );
 }

@@ -737,6 +737,14 @@ describe('§4 member & GitHub account flows', () => {
       expect(container.querySelector('#windows-command')?.textContent).toBe(`irm ${channel}/install.ps1 | iex`);
       expect(container.querySelector('#join-prompt')?.textContent).not.toContain('proofmesh connect');
       expect(container.querySelector('#client-field')).not.toBeVisible();
+      expect(container.querySelector('#model-field')).not.toBeVisible();
+      const roles = container.querySelectorAll<HTMLInputElement>('#invite-fields .member-roles input');
+      expect(roles).toHaveLength(4);
+      for (const role of roles) if (!role.checked) fireEvent.click(role);
+      expect(container.querySelector('#agent-prompt')?.textContent).toContain('prover+researcher+planner+verifier');
+      expect(container.querySelector('#agent-prompt')?.textContent).toContain('Host 返回的成员 ID');
+      expect(container.querySelector('#redeem-form')).not.toBeVisible();
+      expect(container.querySelector('.join-redeem a')).toHaveAttribute('href', '/auth/github/start');
       expect(container.querySelector('#windows-command-section')?.textContent).toContain('PowerShell');
     },
   );
@@ -787,6 +795,30 @@ describe('§4 member & GitHub account flows', () => {
       expect(container.querySelector('#redeem-token')?.textContent).toBe('pm_test_redeem_token');
     });
     expect(container.querySelector('#join-command')?.textContent).toContain('--admission auto');
+  });
+
+  it('deduplicates the four member roles into three grants when binding a GitHub account', async () => {
+    const requests: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) !== '/auth/github/account') return respond(403, {});
+      requests.push(JSON.parse(String(init?.body)));
+      return respond(200, {
+        login: 'member', github_id: 42, roles: [], devices: [],
+        work: { solved: { total: 0, nodes: [] }, active: { total: 0, nodes: [] } },
+      });
+    }));
+    const { container } = render(<SessionProvider><AccountPage /></SessionProvider>);
+    const shadow = container.querySelector('.account-host')?.shadowRoot;
+    await waitFor(() => expect(shadow?.querySelector('#join')).toBeTruthy());
+    const form = shadow!.querySelector('#join')!;
+    fireEvent.change(form.querySelector('[name="member_id"]')!, { target: { value: 'member' } });
+    for (const role of ['researcher', 'planner', 'verifier']) {
+      fireEvent.click(form.querySelector(`[name="role"][value="${role}"]`)!);
+    }
+    fireEvent.submit(form);
+    await waitFor(() => expect(requests).toContainEqual(
+      expect.objectContaining({ member_id: 'member', roles: ['prover', 'planner', 'verifier'] }),
+    ));
   });
 
   it('loads AccountPage via POST /auth/github/account and renders signed-out link on 403', async () => {

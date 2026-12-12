@@ -3287,6 +3287,15 @@ th {
   display: block;
   width: 100%;
 }
+#invite-fields .member-roles {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--line);
+}
+#invite-fields .member-roles input {
+  flex: none;
+  width: auto;
+}
 #invite-fields {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

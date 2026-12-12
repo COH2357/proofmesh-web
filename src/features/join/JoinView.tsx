@@ -18,6 +18,7 @@ import { Badge, CopyButton, useCopy } from '@/components/Tile';
 import { DataTable } from '@/components/Pager';
 import { formatTimestamp } from '@/core/format';
 import { CLIENT_ADAPTERS } from './clients.generated';
+import { MemberRoles } from './MemberRoles';
 import { joinPrompt } from './prompts.generated';
 import { MEMBER_ID_ERROR, MEMBER_ID_HINT, isValidMemberId } from './memberId';
 import {
@@ -77,7 +78,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   });
   const v3 = Boolean(installerOrigin && base.replace(/\/+$/, '') === installerOrigin &&
     (publicSite || manifest.data?.client_version?.startsWith('3.')));
+  const githubJoin = v3 && bootstrap.github_enabled;
   const [roleMode, setRoleMode] = useState('prover');
+  const [selected, setSelected] = useState(['prover']);
   const [clientId, setClientId] = useState(CLIENT_ADAPTERS[0]?.id ?? 'codex');
   const [member, setMember] = useState('bob');
   const [model, setModel] = useState('');
@@ -170,13 +173,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
   const prompt = useMemo(
     () => v3
-      ? `请帮我接入 ProofMesh（${base}）。先确认我已通过团队邀请绑定 GitHub。使用邀请页提供的统一安装脚本，按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
+      ? `请帮我接入 ProofMesh（${base}）。先确认我已通过团队邀请绑定 GitHub。使用 ${scriptBase}/install.sh（Windows 用 ${scriptBase}/install.ps1），按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。仅选 Verifier 无需 MCP。其他身份请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
       : joinPrompt(base, remoteVerifier),
-    [base, remoteVerifier, v3],
+    [base, remoteVerifier, scriptBase, v3],
   );
 
   const built = useMemo(() => {
-    const modes = roleMode.split('+');
+    const modes = v3 ? selected : roleMode.split('+');
     const verifier = modes.includes('verifier');
     const planner = modes.includes('planner');
     const proving = modes.includes('prover');
@@ -184,7 +187,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     const participantTools = proving || researcher;
     const roleList = [modes[0] === 'researcher' ? 'prover' : modes[0]];
     if (verifier && roleList[0] !== 'verifier') roleList.push('verifier');
-    const participant = roleList[0] !== 'verifier';
+    const participant = v3 ? proving || planner || researcher : roleList[0] !== 'verifier';
     const automatic = clientId === 'codex' || clientId === 'claude-code';
     const memberValue = member.trim() || 'bob';
     const modelValue = model.trim();
@@ -200,10 +203,10 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       const onInstallerHost = Boolean(installerOrigin) && url === installerOrigin;
       const useWizard = onInstallerHost && (v3 || !participant || automatic);
       const usingInvite = !onInstallerHost && credential === 'invite';
-      if (!isValidMemberId(memberValue)) {
+      if (!v3 && !isValidMemberId(memberValue)) {
         throw new Error(MEMBER_ID_ERROR);
       }
-      if (participant && modelValue && !/^[A-Za-z0-9][A-Za-z0-9 ._:/+\-]{0,95}$/.test(modelValue)) {
+      if (!v3 && participant && modelValue && !/^[A-Za-z0-9][A-Za-z0-9 ._:/+\-]{0,95}$/.test(modelValue)) {
         throw new Error('请输入有效的模型 ID');
       }
       if (participant && taskValue && !/^(?:[A-Za-z][A-Za-z0-9_]{0,79}|L-[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(taskValue)) {
@@ -273,7 +276,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         `- Host 地址：${url}`,
         ...(participant ? [`- MCP 端点：${mcp}`] : []),
         `- 实时集群大屏：${url}/live`,
-        `- 我的成员 ID：${memberValue}（角色：${roleLabel}）`,
+        v3 ? `- 身份：${roleLabel}，请使用 Host 返回的成员 ID。` : `- 我的成员 ID：${memberValue}（角色：${roleLabel}）`,
       ];
       if (participant && !v3) lines.push(`- 模型与客户端：model_id=${modelValue}，harness=${spec ? spec.harness : clientId}`);
       if (participant && taskValue) lines.push(`- 指定任务 ID：${taskValue}`);
@@ -310,13 +313,14 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         );
       }
       if (useWizard) lines.unshift(prompt, '');
-      const agentPrompt = participant && !modelValue ? '' : lines.join('\n');
+      const needsModel = !v3 && participant && !modelValue;
+      const agentPrompt = needsModel || !modes.length ? '' : lines.join('\n');
 
-      const adminCommand = `proofmesh init-tokens ${roleList
+      const adminCommand = v3 ? '' : `proofmesh init-tokens ${roleList
         .map((role) => `${ADMIN_FLAGS[role]} ${shellQuote(memberValue)}`)
         .join(' ')} --out ${shellQuote(`${memberValue}-invite.json`)}`;
 
-      const error = participant && !modelValue ? '填写实际模型 ID 后即可复制开工提示词。' : '';
+      const error = needsModel ? '填写实际模型 ID 后即可复制开工提示词。' : '';
 
       return {
         joinCommand,
@@ -352,6 +356,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     }
   }, [
     roleMode,
+    selected,
     v3,
     clientId,
     member,
@@ -484,16 +489,30 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           <p className="note" id="invite-code-hint" hidden={!code}>
             邀请链接中的邀请码已暂存并从地址栏移除。需要时可点击「复制邀请码」。
           </p>
-          <p className="note">
-            可以直接把原始邀请链接私发给你的 Agent。它会询问成员 ID 和实际模型名，再代你接入。也可在下方自行领取。
-          </p>
+          {!v3 && <p className="note">可以把原始邀请链接私发给你的 Agent。也可在下方自行领取。</p>}
           <details>
             <summary>查看加入提示词</summary>
             <pre id="join-prompt">{`ProofMesh Host：${host}\n${prompt}`}</pre>
           </details>
         </section>
 
-        <section className="join-redeem">
+        {githubJoin && (
+          <section className="join-redeem">
+            <h2>绑定 GitHub 并接入</h2>
+            {bootstrap.github_bound ? <p>已绑定 GitHub。运行下方安装命令，在终端选择身份。</p> : (
+              <p>
+                <a href={bootstrap.github_username ? '/account' : paths.githubStart()} onClick={() => {
+                  if (code) {
+                    sessionStorage.setItem('proofmesh_github_invite', code);
+                    sessionStorage.setItem('proofmesh_invite_scope', scope ?? '');
+                  }
+                }}>使用 GitHub 加入团队</a>
+                。在个人中心选择邀请允许的身份。如需同时使用 Verifier，请一并选择。绑定后运行下方安装命令。
+              </p>
+            )}
+          </section>
+        )}
+        <section className="join-redeem" hidden={githubJoin}>
           <h2>领取个人令牌</h2>
           <p>邀请链接已填好邀请码。填写成员 ID，勾选角色，点击「领取个人令牌」。</p>
           <form id="redeem-form" autoComplete="off" onSubmit={submitRedeem}>
@@ -770,7 +789,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
       <section className="client-setup">
         <h2>角色与开工提示词</h2>
-        <p>领取后核对角色和成员 ID。Prover、Researcher 和 Planner 选择客户端并填实际模型名，Verifier 按下方命令启动验证节点。</p>
+        <p>{v3
+          ? '以下选项用于生成提示词。安装身份在终端选择，模型由 Agent 上报。'
+          : '领取后核对角色和成员 ID。Prover、Researcher 和 Planner 选择客户端并填实际模型名，Verifier 按下方命令启动验证节点。'}</p>
         <div className="invite-fields" id="invite-fields">
           <label>
             Host 基址
@@ -782,16 +803,17 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
               onChange={(event) => setBase(event.target.value)}
             />
           </label>
-          <label>
-            角色
-            <select id="invite-role" value={roleMode} onChange={(event) => setRoleMode(event.target.value)}>
-              {ROLE_OPTIONS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {v3 ? (
+            <MemberRoles selected={selected} onChange={setSelected} ordinaryInvite={scope === 'prover'}
+              remoteVerifier={remoteVerifier} />
+          ) : (
+            <label>
+              角色
+              <select id="invite-role" value={roleMode} onChange={(event) => setRoleMode(event.target.value)}>
+                {ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          )}
           <label id="client-field" hidden={v3 || !built.participant}>
             客户端
             <select id="invite-client" value={clientId} onChange={(event) => setClientId(event.target.value)}>
@@ -802,7 +824,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
               ))}
             </select>
           </label>
-          <label>
+          <label hidden={v3}>
             成员 ID
             <input
               id="invite-member"
@@ -813,7 +835,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
             />
             <small className="member-id-hint">{MEMBER_ID_HINT}</small>
           </label>
-          <div id="model-field" className="invite-model-field" hidden={!built.participant}>
+          <div id="model-field" className="invite-model-field" hidden={v3 || !built.participant}>
             <label htmlFor="invite-model">模型 ID</label>
             <div className="invite-model-control">
               <input
@@ -1004,7 +1026,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         <pre id="agent-prompt">{built.agentPrompt}</pre>
       </section>
 
-      <section>
+      <section hidden={v3}>
         <div className="row heading">
           <h2>管理员发令牌参考命令</h2>
           <CopyButton value={built.adminCommand} label="已复制命令">
