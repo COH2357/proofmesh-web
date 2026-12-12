@@ -7,7 +7,7 @@
  * Backend surface (all under /auth/github):
  *   POST account  {}                     → account summary (login, work, devices, roles)
  *   POST account  {token}                → request binding of a legacy member token
- *   POST account  {code, member_id, roles[]} → join via team invite
+ *   POST /api/github/join → join or add roles (old Hosts use account with an invite)
  *   POST account  {revoke_device: id}    → revoke a device authorization
  *   POST logout
  *   GET  /api/me/agents?activity=1       → parallel agent / node activity
@@ -134,6 +134,11 @@ function AccountView({ api, theme, onToggleTheme }: { api: ApiClient; theme: str
   const tilesRef = useRef<HTMLDivElement>(null);
   const openedOnce = useRef(false);
 
+  const policy = useQuery({
+    key: paths.githubJoin(),
+    fetcher: () => reads.joinPolicy(api),
+  });
+  const open = policy.data?.open_registration;
   const canManage = Boolean(
     account?.member_id && account.roles.some((role) => ['prover', 'planner', 'admin'].includes(role)),
   );
@@ -149,7 +154,10 @@ function AccountView({ api, theme, onToggleTheme }: { api: ApiClient; theme: str
   const submit = async (data: Record<string, unknown>) => {
     setStatus('');
     try {
-      const result = (await api.post<AccountData>(paths.githubAccount(), data)) as AccountData;
+      const joining = 'roles' in data && typeof open === 'boolean';
+      if (joining) await api.post(paths.githubJoin(), data);
+      const result = await api.post<AccountData>(paths.githubAccount(), joining ? {} : data);
+      if (joining) setStatus('身份已更新。可运行安装脚本接入设备。');
       if (!Object.keys(data).length) {
         setAccount(result);
         if (!openedOnce.current) {
@@ -160,7 +168,9 @@ function AccountView({ api, theme, onToggleTheme }: { api: ApiClient; theme: str
         setAccount(result);
       }
     } catch (error) {
-      const message = errorMessage(error);
+      const reason = errorMessage(error);
+      const message = reason.includes('valid invitation required') ? '请填写有效的邀请码。新增 Planner 需要高级邀请。'
+        : reason.includes('member_id is already registered') ? '成员 ID 已占用，请换一个。' : reason;
       if (!Object.keys(data).length) {
         setAccount(null);
         setStatus(message);
@@ -325,8 +335,9 @@ function AccountView({ api, theme, onToggleTheme }: { api: ApiClient; theme: str
               检查绑定状态
             </button>
           </section>
-          {account && !account.member_id && (
-            <JoinForm remoteVerifier={account.verifier_mode !== 'local'} onSubmit={(payload) => void submit(payload)} />
+          {account && !account.pending && (policy.data || policy.error) && (!account.member_id || typeof open === 'boolean') && (
+            <JoinForm key={JSON.stringify([account.member_id, account.roles])} account={account}
+              open={open} onSubmit={(payload) => void submit(payload)} />
           )}
           <a className="tile" id="workbench" href="/#workbench" hidden={!account?.member_id}>
             进入工作台 →
@@ -511,14 +522,27 @@ function BindForm({ hidden, onSubmit }: { hidden: boolean; onSubmit: (token: str
 
 function JoinForm({
   onSubmit,
-  remoteVerifier,
+  account,
+  open,
 }: {
-  remoteVerifier: boolean;
+  account: AccountData;
+  open?: boolean;
   onSubmit: (payload: { code: string; member_id: string; roles: string[] }) => void;
 }) {
   const [code, setCode] = useState(() => sessionStorage.getItem('proofmesh_github_invite') || '');
-  const [memberId, setMemberId] = useState('');
-  const [selected, setSelected] = useState(['prover']);
+  const bound = Boolean(account.member_id);
+  const [memberId, setMemberId] = useState(account.member_id || (open && account.login.length <= 32 ? account.login : ''));
+  const granted: string[] = [];
+  if (account.roles.some(role => ['planner', 'admin'].includes(role))) granted.push('planner');
+  if (granted.includes('planner') || account.roles.includes('prover')) granted.push('prover', 'researcher');
+  if (account.roles.some(role => ['draft_verifier', 'trusted_verifier', 'verifier', 'admin'].includes(role))) granted.push('verifier');
+  const [selected, setSelected] = useState(() => {
+    const advanced = code && sessionStorage.getItem('proofmesh_invite_scope') === 'planner';
+    if (advanced && !granted.includes('planner')) return ['planner'];
+    return bound ? [] : ['prover'];
+  });
+  const needsCode = !open || selected.includes('planner');
+  const remoteVerifier = account.verifier_mode !== 'local';
   const [ordinary, setOrdinary] = useState(() => sessionStorage.getItem('proofmesh_invite_scope') === 'prover');
 
   useEffect(() => {
@@ -526,6 +550,7 @@ function JoinForm({
     sessionStorage.removeItem('proofmesh_invite_scope');
   }, []);
 
+  if (granted.includes('planner') && (!remoteVerifier || granted.includes('verifier'))) return null;
   return (
     <form
       className="tile"
@@ -534,23 +559,24 @@ function JoinForm({
         event.preventDefault();
         if (!selected.length) return;
         const roles = new Set(selected.map((role) => role === 'researcher' ? 'prover' : role));
-        onSubmit({ code, member_id: memberId, roles: [...roles] });
+        onSubmit({ code: needsCode ? code.trim() : '', member_id: memberId.trim(), roles: [...roles] });
       }}
     >
-      <h2>使用团队邀请加入</h2>
+      <h2>{bound ? '追加身份' : '加入团队'}</h2>
+      {open && <p>普通身份无需邀请码。新增 Planner 需填写高级邀请码。</p>}
       <label>
-        邀请码
-        <input type="password" name="code" required value={code} onChange={(event) => {
+        {open ? '邀请码（非高级链接可留空）' : '邀请码'}
+        <input type="password" name="code" required={needsCode} autoComplete="off" value={code} onChange={(event) => {
           setCode(event.target.value);
           setOrdinary(false);
         }} />
       </label>
       <label>
         成员 ID
-        <input name="member_id" required value={memberId} onChange={(event) => setMemberId(event.target.value)} />
+        <input name="member_id" required maxLength={32} readOnly={bound} value={memberId} onChange={(event) => setMemberId(event.target.value)} />
       </label>
-      <MemberRoles selected={selected} onChange={setSelected} ordinaryInvite={ordinary} remoteVerifier={remoteVerifier} />
-      <button type="submit" disabled={!selected.length}>加入团队</button>
+      <MemberRoles selected={selected} onChange={setSelected} granted={granted} ordinaryInvite={!open && ordinary} remoteVerifier={remoteVerifier} />
+      <button type="submit" disabled={!selected.length}>{bound ? '追加身份' : '加入团队'}</button>
     </form>
   );
 }

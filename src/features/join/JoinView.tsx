@@ -64,8 +64,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const copy = useCopy();
 
   const remoteVerifier = bootstrap.remote_verifier;
-  const installerOrigin = bootstrap.installer_origin;
   const hostBase = useMemo(defaultBase, []);
+  const official = ['https://proofmesh.goldbach.tech', 'https://proofmesh.dwknowledge.cloud'].includes(hostBase);
+  const installerOrigin = bootstrap.installer_origin || (official ? hostBase : null);
   const [base, setBase] = useState(hostBase);
   // The public v3 channel is published separately so existing v2 URLs keep working.
   const publicSite = installerOrigin === 'https://proofmesh.goldbach.tech';
@@ -79,7 +80,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   });
   const v3 = Boolean(installerOrigin && base.replace(/\/+$/, '') === installerOrigin &&
     (publicSite || staging || manifest.data?.client_version?.startsWith('3.')));
-  const githubJoin = v3 && bootstrap.github_enabled;
+  const policy = useQuery({
+    key: paths.githubJoin(),
+    fetcher: () => reads.joinPolicy(api),
+  });
+  const nativeJoin = typeof policy.data?.open_registration === 'boolean';
+  const githubJoin = nativeJoin || (v3 && bootstrap.github_enabled);
+  const open = policy.data?.open_registration === true;
   const [roleMode, setRoleMode] = useState('prover');
   const [selected, setSelected] = useState(['prover']);
   const [clientId, setClientId] = useState(CLIENT_ADAPTERS[0]?.id ?? 'codex');
@@ -107,7 +114,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
   /* admin invite issuance */
   const [createRole, setCreateRole] = useState('prover');
-  const [createUses, setCreateUses] = useState('20');
+  const [createUses, setCreateUses] = useState<string | null>(null);
+  const inviteRole = open ? 'planner' : createRole;
+  const uses = createUses ?? (inviteRole === 'planner' ? '1' : '20');
   const [createHours, setCreateHours] = useState('48');
   const [createNote, setCreateNote] = useState('');
   const [createError, setCreateError] = useState('');
@@ -174,9 +183,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
   const prompt = useMemo(
     () => v3
-      ? `请帮我接入 ProofMesh（${base}）。先确认我已通过团队邀请绑定 GitHub。使用 ${scriptBase}/install.sh（Windows 用 ${scriptBase}/install.ps1），按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。仅选 Verifier 无需 MCP。其他身份请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
+      ? `请帮我接入 ProofMesh（${base}）。${open ? '普通身份只需我本人完成 GitHub 授权，新增 Planner 由我私下输入高级邀请码。' : '先确认我已通过团队邀请绑定 GitHub。'}使用 ${scriptBase}/install.sh（Windows 用 ${scriptBase}/install.ps1），按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。仅选 Verifier 无需 MCP。其他身份请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
       : joinPrompt(base, remoteVerifier),
-    [base, remoteVerifier, scriptBase, v3],
+    [base, open, remoteVerifier, scriptBase, v3],
   );
 
   const built = useMemo(() => {
@@ -437,7 +446,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     await changeAgents({ stop: [slot] });
   };
 
-  const createdUrl = created ? `${host}${created.url}` : '';
+  const createdUrl = created ? `${hostBase}${created.url}` : '';
   const verifierSelected = roleMode.split('+').includes('verifier');
   const onInstallerHost = Boolean(installerOrigin) && host === installerOrigin;
 
@@ -503,15 +512,14 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         {githubJoin && (
           <section className="join-redeem">
             <h2>绑定 GitHub 并接入</h2>
-            {bootstrap.github_bound ? <p>已绑定 GitHub。运行下方安装命令，在终端选择身份。</p> : (
+            {open && <p>普通身份无需邀请码，直接运行安装命令即可。也可以先在个人中心选择身份。</p>}
+            {bootstrap.github_bound && !nativeJoin ? <p>已绑定 GitHub。运行下方安装命令，在终端选择身份。</p> : (
               <p>
-                <a href={bootstrap.github_username ? '/account' : paths.githubStart()} onClick={() => {
-                  if (code) {
-                    sessionStorage.setItem('proofmesh_github_invite', code);
-                    sessionStorage.setItem('proofmesh_invite_scope', scope ?? '');
-                  }
-                }}>使用 GitHub 加入团队</a>
-                。在个人中心选择邀请允许的身份。如需同时使用 Verifier，请一并选择。绑定后运行下方安装命令。
+                <a href={bootstrap.github_username || bootstrap.github_bound ? '/account' : paths.githubStart()} onClick={() => {
+                  sessionStorage.setItem('proofmesh_github_invite', code);
+                  sessionStorage.setItem('proofmesh_invite_scope', scope ?? '');
+                }}>{bootstrap.github_bound ? '在个人中心追加身份' : '使用 GitHub 加入团队'}</a>
+                {open ? '。新增 Planner 需验证高级邀请码。' : '。在个人中心填写邀请码并选择身份，然后运行安装命令。'}
               </p>
             )}
           </section>
@@ -624,7 +632,12 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
 
       <section id="admin-invites-panel" hidden={!isAdminPanel}>
         <h2>管理员如何邀请成员</h2>
-        <p>需要对方建题、拆题时选高级链接，其余选普通链接。确认次数和有效期，点「生成邀请码」→「复制邀请链接」，发给成员。</p>
+        {open ? (
+          <div>
+            <p>普通成员可直接用 GitHub 加入。只有邀请 Planner 才需要生成高级邀请码。</p>
+            <CopyButton value={`${hostBase}/#invite`} label="已复制普通链接">复制普通链接</CopyButton>
+          </div>
+        ) : <p>需要对方建题、拆题时选高级链接，其余选普通链接。确认次数和有效期后生成邀请码并分享邀请链接。</p>}
         <p className="note">邀请链接可在私有 Host 上使用。默认情况下，访客也可查看脱敏的集群大屏。</p>
         <form
           id="create-invite"
@@ -632,11 +645,11 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
             event.preventDefault();
             setCreateError('');
             try {
-              const roleList = createRole.split('+');
+              const roleList = inviteRole.split('+');
               const result = (await commands.createInvite(api, {
                 role: roleList[0],
                 roles: roleList,
-                max_uses: Number(createUses),
+                max_uses: Number(uses),
                 expires_hours: Number(createHours),
                 note: createNote,
               })) as unknown as CreateInviteResult;
@@ -653,13 +666,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
               邀请权限
               <select
                 id="create-role"
-                value={createRole}
+                value={inviteRole}
                 onChange={(event) => {
                   setCreateRole(event.target.value);
                   setCreateUses(event.target.value === 'prover' ? '20' : '1');
                 }}
               >
-                <option value="prover">普通链接（Prover / Researcher / Verifier）</option>
+                {!open && <option value="prover">普通链接（Prover / Researcher / Verifier）</option>}
                 <option value="planner">高级链接（还可选 Planner）</option>
               </select>
             </label>
@@ -671,7 +684,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
                 min={1}
                 max={1000}
                 required
-                value={createUses}
+                value={uses}
                 onChange={(event) => setCreateUses(event.target.value)}
               />
             </label>

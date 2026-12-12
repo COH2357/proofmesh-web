@@ -5,9 +5,10 @@ const choices = [
   ['verifier', 'Verifier', '提供本机算力，运行 Lean 检查证明。'],
 ] as const;
 
-export function MemberRoles({ selected, onChange, ordinaryInvite = false, remoteVerifier = true }: {
+export function MemberRoles({ selected, onChange, granted = [], ordinaryInvite = false, remoteVerifier = true }: {
   selected: string[];
   onChange: (roles: string[]) => void;
+  granted?: string[];
   ordinaryInvite?: boolean;
   remoteVerifier?: boolean;
 }) {
@@ -16,8 +17,8 @@ export function MemberRoles({ selected, onChange, ordinaryInvite = false, remote
       <legend>身份（可多选）</legend>
       {choices.map(([role, label, description]) => (
         <label key={role}>
-          <input type="checkbox" name="role" value={role} checked={selected.includes(role)}
-            disabled={(role === 'planner' && ordinaryInvite) || (role === 'verifier' && !remoteVerifier)}
+          <input type="checkbox" name="role" value={role} checked={granted.includes(role) || selected.includes(role)}
+            disabled={granted.includes(role) || (role === 'planner' && ordinaryInvite) || (role === 'verifier' && !remoteVerifier)}
             onChange={(event) => onChange(event.target.checked
               ? [...selected, role] : selected.filter((item) => item !== role))} />
           <span><strong>{label}</strong>　{description}</span>

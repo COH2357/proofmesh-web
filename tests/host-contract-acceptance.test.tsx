@@ -40,7 +40,7 @@ interface ContractEndpoint {
   method: 'GET' | 'POST';
   path: string;
   section: 1 | 2 | 3 | 4 | 5 | 6 | 7;
-  category: 'data' | 'oauth' | 'bootstrap' | 'runtime' | 'artifact' | 'auxiliary';
+  category: 'data' | 'oauth' | 'bootstrap' | 'runtime' | 'artifact' | 'auxiliary' | 'registration';
 }
 
 /**
@@ -109,6 +109,9 @@ const CANONICAL_CONTRACT_MANIFEST: ContractEndpoint[] = [
   { method: 'GET', path: '/client.pyz', section: 7, category: 'artifact' },
   { method: 'GET', path: '/client.pyz.sha256', section: 7, category: 'artifact' },
   { method: 'GET', path: '/client-bundle.json', section: 7, category: 'artifact' },
+  // Optional registration extension to the original #273 inventory.
+  { method: 'GET', path: '/api/github/join', section: 4, category: 'registration' },
+  { method: 'POST', path: '/api/github/join', section: 4, category: 'registration' },
   // Auxiliary routes declared in endpoints.ts (not actively invoked by UI)
   { method: 'GET', path: '/api/tasks/{task}/notes', section: 2, category: 'auxiliary' },
   { method: 'POST', path: '/api/tasks/{task}/nodes/{node}/replan', section: 2, category: 'auxiliary' },
@@ -252,6 +255,7 @@ describe('static contract manifest & drift guard', () => {
       paths.githubLogout(),
       paths.githubStart(),
       paths.githubAccount(),
+      paths.githubJoin(),
       paths.mcp(),
       paths.clientArchive(),
       paths.clientArchiveDigest(),
@@ -798,6 +802,42 @@ describe('§4 member & GitHub account flows', () => {
       expect(container.querySelector('#redeem-token')?.textContent).toBe('pm_test_redeem_token');
     });
     expect(container.querySelector('#join-command')?.textContent).toContain('--admission auto');
+  });
+
+  it('joins without a code, preserves existing roles and requires a code for Planner', async () => {
+    const joins: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === paths.githubJoin()) {
+        if (init?.method === 'GET') return respond(200, { open_registration: true });
+        joins.push(JSON.parse(String(init?.body)));
+        return respond(200, {});
+      }
+      if (String(input) !== paths.githubAccount()) return respond(404, {});
+      return respond(200, {
+        login: 'member', github_id: 42, devices: [], roles: joins.length ? ['prover', 'draft_verifier'] : [],
+        member_id: joins.length ? 'member' : null,
+        work: { solved: { total: 0, nodes: [] }, active: { total: 0, nodes: [] } },
+      });
+    }));
+    const { container } = render(<SessionProvider><AccountPage /></SessionProvider>);
+    const shadow = container.querySelector('.account-host')!.shadowRoot!;
+    await waitFor(() => expect(shadow.querySelector('#join')).toBeTruthy());
+    const field = (selector: string) => shadow.querySelector<HTMLInputElement>('#join ' + selector)!;
+    expect(shadow.querySelector('#join')?.textContent).toContain('邀请码（非高级链接可留空）');
+    expect(field('[name="code"]').required).toBe(false);
+    fireEvent.click(field('[value="researcher"]'));
+    fireEvent.click(field('[value="verifier"]'));
+    fireEvent.submit(shadow.querySelector('#join')!);
+    await waitFor(() => expect(field('[name="member_id"]').readOnly).toBe(true));
+    expect(joins).toEqual([{ member_id: 'member', code: '', roles: ['prover', 'verifier'] }]);
+    expect(field('[value="prover"]').disabled).toBe(true);
+    expect(field('[value="verifier"]').checked).toBe(true);
+    fireEvent.click(field('[value="planner"]'));
+    expect(field('[name="code"]').required).toBe(true);
+    const code = crypto.randomUUID();
+    fireEvent.change(field('[name="code"]'), { target: { value: code } });
+    fireEvent.submit(shadow.querySelector('#join')!);
+    await waitFor(() => expect(joins[1]).toEqual({ member_id: 'member', code, roles: ['planner'] }));
   });
 
   it('deduplicates the four member roles into three grants when binding a GitHub account', async () => {

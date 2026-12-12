@@ -74,6 +74,7 @@ export const paths = {
   githubSession: () => '/auth/github/session',
   githubLogout: () => '/auth/github/logout',
   githubStart: () => '/auth/github/start',
+  githubJoin: () => '/api/github/join',
   githubAccount: () => '/auth/github/account',
   mcp: () => '/mcp',
   clientArchive: () => '/client.pyz',
@@ -115,6 +116,7 @@ export const reads = {
   tokens: (api: Reader) => api.get<TokenRecord[]>(paths.adminTokens()),
   adminOverview: (api: Reader) => api.get<Json>(paths.adminOverview()),
   adminGithub: (api: Reader) => api.get<Json>(paths.adminGithub()),
+  joinPolicy: (api: Reader) => api.get<{ open_registration: boolean }>(paths.githubJoin()),
   githubSession: (api: Reader) => api.get<GithubSession>(paths.githubSession()),
 };
 
