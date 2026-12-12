@@ -57,7 +57,6 @@ export function CommunityQr({ qqGroup }: { qqGroup: string }) {
 
     const apply = (value: number) => {
       art.style.setProperty('--qr-progress', `${value * 100}%`);
-      art.dataset.scanning = value > 0.005 && value < 1 ? 'true' : 'false';
     };
 
     const draw = (value: number) => {
@@ -185,7 +184,6 @@ export function CommunityQr({ qqGroup }: { qqGroup: string }) {
           dangerouslySetInnerHTML={{ __html: qrSvg }}
         />
         <canvas className="qr-canvas" ref={canvasRef} aria-hidden="true" />
-        <span className="qr-scan" aria-hidden="true" />
       </div>
     </div>
   );

@@ -2522,32 +2522,6 @@ main:focus {
   opacity: 0;
 }
 
-.qr-scan {
-  position: absolute;
-  left: -10%;
-  right: -10%;
-  top: var(--qr-progress, 0%);
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--accent-text) 72%, transparent),
-    transparent
-  );
-  box-shadow:
-    0 0 12px color-mix(in srgb, var(--accent-text) 55%, transparent),
-    0 0 2px var(--accent-text);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-  z-index: 2;
-}
-
-.qr-art[data-scanning='true'] .qr-scan {
-  opacity: 1;
-}
-
 :root[data-theme='dark'] .qr-art {
   --qr-ink: #f3efe2;
   border: 0;
@@ -2575,9 +2549,6 @@ main:focus {
 @media (prefers-reduced-motion: reduce) {
   .qr-art {
     animation: none;
-  }
-  .qr-scan {
-    display: none;
   }
 }
 
