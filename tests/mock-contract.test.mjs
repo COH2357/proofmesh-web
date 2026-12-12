@@ -538,7 +538,16 @@ describe('itemized multi-role contract acceptance (#1)', () => {
     assert.equal((await post('/api/admin/reload', {}, 'dev-admin')).status, 200);
     assert.equal((await post('/api/admin/github', { action: 'approve', github_id: 583231, request_id: 'req_7' }, 'dev-admin')).status, 200);
     assert.equal((await post('/api/admin/github', { action: 'start_migration' }, 'dev-admin')).status, 200);
+    const roles = ['prover', 'draft_verifier'];
+    await post('/api/admin/github', { action: 'roles', github_id: 583231, roles }, 'dev-admin');
+    const promote = { github_id: 583231, member_id: 'bob', expected_roles: roles };
+    const path = '/api/admin/github/promote-verifier';
+    assert.equal((await post(path, promote, 'dev-prover')).status, 403);
+    assert.deepEqual((await post(path, promote, 'dev-admin')).body, { promoted_devices: 0 });
+    assert.equal((await post(path, promote, 'dev-admin')).status, 409);
     const overviewAfter = (await get('/api/admin/overview', 'dev-admin')).body;
+    const member = overviewAfter.github.members.find((item) => item.github_id === 583231);
+    assert.deepEqual(JSON.parse(member.roles), ['prover', 'trusted_verifier']);
     assert.ok(overviewAfter.github.deadline > Math.floor(Date.now() / 1000));
     assert.ok(overviewAfter.github.members.some((item) => item.github_id === 583231));
   });

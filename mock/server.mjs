@@ -1017,6 +1017,17 @@ function route(request, response, url, body) {
     STATE.verifierCooldown[body.worker_id] = body.duration_seconds ? now() + body.duration_seconds : null;
     return json(response, 200, { ok: true });
   }
+  if (path === '/api/admin/github/promote-verifier' && request.method === 'POST') {
+    const member = STATE.github.members.find((item) => item.github_id === body.github_id && item.member_id === body.member_id);
+    if (!member) return json(response, 404, { error: 'unknown member' });
+    const roles = JSON.parse(member.roles);
+    if (!roles.includes('draft_verifier') || JSON.stringify(roles) !== JSON.stringify(body.expected_roles)) {
+      return json(response, 409, { error: 'refresh the draft verifier membership' });
+    }
+    member.roles = JSON.stringify(roles.map((role) => role === 'draft_verifier' ? 'trusted_verifier' : role));
+    STATE.github.audit.unshift({ at: now(), actor: me.member_id || 'admin', action: 'promote_verifier', github_id: member.github_id, member_id: member.member_id });
+    return json(response, 200, { promoted_devices: 0 });
+  }
   if (path === '/api/admin/github') {
     if (request.method === 'POST') {
       if (body.action === 'approve' || body.action === 'reject') {

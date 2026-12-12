@@ -30,12 +30,11 @@ function MemberActions({
 }) {
   const { confirm } = useUI();
   const roles = parseRoles(row.roles);
-  const [primary, setPrimary] = useState(
-    roles.find((role) => ['prover', 'planner', 'admin'].includes(role)) || '',
-  );
-  const [verifier, setVerifier] = useState(
-    roles.find((role) => ['draft_verifier', 'trusted_verifier'].includes(role)) || '',
-  );
+  const originalPrimary = roles.find((role) => ['prover', 'planner', 'admin'].includes(role)) || '';
+  const originalVerifier = roles.find((role) => ['draft_verifier', 'trusted_verifier'].includes(role)) || '';
+  const [primary, setPrimary] = useState(originalPrimary);
+  const [verifier, setVerifier] = useState(originalVerifier);
+  const promote = primary === originalPrimary && originalVerifier === 'draft_verifier' && verifier === 'trusted_verifier';
   return (
     <div>
       <select aria-label="成员角色" value={primary} onChange={(event) => setPrimary(event.target.value)}>
@@ -54,13 +53,30 @@ function MemberActions({
       </select>
       <button
         type="button"
+        disabled={primary === originalPrimary && verifier === originalVerifier}
         onClick={async () => {
+          if (promote) {
+            const ok = await confirm(
+              '设为可信验证成员',
+              `将 ${row.member_id} 的所有草稿验证设备提升为可信？保留现有设备凭据和 Prover 会话，下次心跳生效。仅验证本人草稿的设置保持不变。`,
+              { confirmLabel: '确认提升' },
+            );
+            if (ok) {
+              await onPost({
+                action: 'promote_verifier',
+                github_id: row.github_id,
+                member_id: row.member_id,
+                expected_roles: roles,
+              }, '已提升验证权限，等待设备心跳');
+            }
+            return;
+          }
           const next = [primary, verifier].filter(Boolean);
           if (!next.length) {
             onFeedback('请选择角色或移除成员');
             return;
           }
-          const ok = await confirm('保存成员角色', `保存 ${row.member_id} 的角色并停用其旧令牌？`, {
+          const ok = await confirm('保存成员角色', `保存 ${row.member_id} 的角色并停用其全部设备凭据？该成员需要重新授权。`, {
             confirmLabel: '保存角色',
           });
           if (!ok) return;
@@ -94,8 +110,19 @@ export function GithubTeam({ report, onChanged }: { report: GithubReport; onChan
 
   const post = async (body: Record<string, unknown>, success: string) => {
     try {
-      await commands.githubAdmin(api, body);
-      toast(success);
+      setFeedback('');
+      if (body.action === 'promote_verifier') {
+        const { github_id, member_id, expected_roles } = body;
+        const result = await commands.promoteGithubVerifier(api, { github_id, member_id, expected_roles });
+        const count = result?.promoted_devices;
+        if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+          throw new Error('Host 未确认提升结果，请刷新成员列表并检查 Host 版本。');
+        }
+        toast(count ? success : '成员已获可信验证权限，当前没有草稿验证设备');
+      } else {
+        await commands.githubAdmin(api, body);
+        toast(success);
+      }
       onChanged?.();
     } catch (error) {
       setFeedback(errorMessage(error));
@@ -119,7 +146,7 @@ export function GithubTeam({ report, onChanged }: { report: GithubReport; onChan
   );
 
   const memberActions = (row: GithubBinding) => (
-    <MemberActions key={row.github_id} row={row} onPost={post} onFeedback={setFeedback} />
+    <MemberActions key={JSON.stringify([row.github_id, row.member_id, row.roles])} row={row} onPost={post} onFeedback={setFeedback} />
   );
 
   const bindings = new Map(report.members.map((member) => [member.member_id, member]));

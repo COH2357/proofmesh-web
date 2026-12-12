@@ -1,7 +1,7 @@
 /**
  * Itemized Host Interface Contract Acceptance Suite (ProofMesh-org/proofmesh-web#1).
  *
- * Verifies all 7 acceptance sections against the canonical 42 data endpoints +
+ * Verifies all 7 acceptance sections against the canonical 43 data endpoints +
  * 2 OAuth redirects + proposed GET /api/web/bootstrap + headless GET /api/runtime +
  * /auth/github/account GET/POST split + client artifact downloads:
  *   1. Live board & runtime status
@@ -45,7 +45,7 @@ interface ContractEndpoint {
 
 /**
  * Canonical Host contract manifest aligned with ProofMesh#273#issuecomment-7556834543
- * (42 data endpoints = 18 GET + 24 POST, 2 OAuth redirects, 1 proposed bootstrap)
+ * (43 data endpoints = 18 GET + 25 POST, 2 OAuth redirects, 1 proposed bootstrap)
  * plus ProofMesh@dev GET /api/runtime, 5 client artifacts, and 3 auxiliary endpoints
  * declared in src/api/endpoints.ts.
  */
@@ -83,7 +83,7 @@ const CANONICAL_CONTRACT_MANIFEST: ContractEndpoint[] = [
   { method: 'POST', path: '/api/invites/redeem', section: 4, category: 'data' },
   { method: 'POST', path: '/auth/github/account', section: 4, category: 'data' },
   { method: 'POST', path: '/auth/github/logout', section: 4, category: 'data' },
-  // §5 管理台 — 3 GET + 10 POST
+  // §5 管理台 — 3 GET + 11 POST
   { method: 'GET', path: '/api/admin/overview', section: 5, category: 'data' },
   { method: 'GET', path: '/api/admin/invites', section: 5, category: 'data' },
   { method: 'GET', path: '/api/admin/tokens', section: 5, category: 'data' },
@@ -96,6 +96,7 @@ const CANONICAL_CONTRACT_MANIFEST: ContractEndpoint[] = [
   { method: 'POST', path: '/api/admin/settings', section: 5, category: 'data' },
   { method: 'POST', path: '/api/admin/reload', section: 5, category: 'data' },
   { method: 'POST', path: '/api/admin/verifiers/cooldown', section: 5, category: 'data' },
+  { method: 'POST', path: '/api/admin/github/promote-verifier', section: 5, category: 'data' },
   { method: 'POST', path: '/api/admin/github', section: 5, category: 'data' },
   // OAuth redirects — 2
   { method: 'GET', path: '/auth/github/start', section: 4, category: 'oauth' },
@@ -189,7 +190,7 @@ afterAll(() => {
 /* ========================================================================== */
 
 describe('static contract manifest & drift guard', () => {
-  it('matches the exact #273 endpoint inventory (42 data + 2 OAuth + 1 bootstrap)', () => {
+  it('matches the exact #273 endpoint inventory (43 data + 2 OAuth + 1 bootstrap)', () => {
     const data = CANONICAL_CONTRACT_MANIFEST.filter((item) => item.category === 'data');
     const getCount = data.filter((item) => item.method === 'GET').length;
     const postCount = data.filter((item) => item.method === 'POST').length;
@@ -198,8 +199,8 @@ describe('static contract manifest & drift guard', () => {
     const artifactCount = CANONICAL_CONTRACT_MANIFEST.filter((item) => item.category === 'artifact').length;
 
     expect(getCount).toBe(18);
-    expect(postCount).toBe(24);
-    expect(data).toHaveLength(42);
+    expect(postCount).toBe(25);
+    expect(data).toHaveLength(43);
     expect(oauthCount).toBe(2);
     expect(bootstrapCount).toBe(1);
     expect(artifactCount).toBe(5);
@@ -247,6 +248,7 @@ describe('static contract manifest & drift guard', () => {
       paths.adminReload(),
       paths.adminVerifierCooldown(),
       paths.adminGithub(),
+      paths.adminGithubPromotion(),
       paths.adminAdoptCandidate('{work}', 1).replace('/1/', '/{candidate}/'),
       paths.githubSession(),
       paths.githubLogout(),
@@ -947,6 +949,51 @@ describe('§5 admin console error states & write controls', () => {
     await waitFor(() => {
       expect(posted).toContainEqual({ url: '/api/admin/notices/revoke', body: { notice_id: 42 } });
     });
+  });
+
+  it('preserves devices on a pure promotion and never retries it as a destructive role change', async () => {
+    const posted: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (init?.method !== 'POST') return respond(200, {});
+      posted.push({ url: String(input), body: JSON.parse(String(init.body)) });
+      if (posted.length === 1) return respond(409, { error: 'stale membership' });
+      return respond(200, { promoted_devices: 2 });
+    }));
+    const onChanged = vi.fn();
+    const roles = ['draft_verifier', 'prover'];
+    const member = { github_id: 7, login: 'alice', member_id: 'Alice', roles: JSON.stringify(roles) };
+    render(
+      <UIProvider>
+        <SessionProvider>
+          <GithubTeam report={{ deadline: null, members: [member], requests: [], legacy: [], audit: [] }} onChanged={onChanged} />
+        </SessionProvider>
+      </UIProvider>,
+    );
+    const save = screen.getByRole('button', { name: '保存角色' });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('验证权限'), { target: { value: 'trusted_verifier' } });
+    const promotion = {
+      url: '/api/admin/github/promote-verifier',
+      body: { github_id: 7, member_id: 'Alice', expected_roles: roles },
+    };
+    fireEvent.click(save);
+    fireEvent.click(await screen.findByRole('button', { name: '确认提升' }));
+    await screen.findByText(/stale membership/);
+    expect(posted).toEqual([promotion]);
+    expect(onChanged).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    fireEvent.click(await screen.findByRole('button', { name: '确认提升' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posted).toEqual([promotion, promotion]);
+    fireEvent.change(screen.getByLabelText('成员角色'), { target: { value: 'planner' } });
+    fireEvent.click(save);
+    expect(await screen.findByText(/停用其全部设备凭据/)).toBeTruthy();
+    const buttons = screen.getAllByRole('button', { name: '保存角色' });
+    fireEvent.click(buttons[buttons.length - 1]);
+    await waitFor(() => expect(posted[2]).toEqual({
+      url: '/api/admin/github',
+      body: { action: 'roles', github_id: 7, roles: ['planner', 'trusted_verifier'] },
+    }));
   });
 
   it('submits string values for choices settings without text:true and refreshes GithubTeam on action', async () => {

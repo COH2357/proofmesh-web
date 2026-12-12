@@ -69,6 +69,7 @@ export const paths = {
   adminReload: () => '/api/admin/reload',
   adminVerifierCooldown: () => '/api/admin/verifiers/cooldown',
   adminGithub: () => '/api/admin/github',
+  adminGithubPromotion: () => '/api/admin/github/promote-verifier',
   adminAdoptCandidate: (workId: string, candidateId: number) =>
     `/api/admin/explorations/${encodeURIComponent(workId)}/candidates/${candidateId}/adopt`,
   githubSession: () => '/auth/github/session',
@@ -148,6 +149,7 @@ export const commands = {
   updateSetting: (api: Writer, body: Json) => api.post<Json>(paths.adminSettings(), body),
   cooldownWorker: (api: Writer, body: Json) =>
     api.post<Json>(paths.adminVerifierCooldown(), body),
+  promoteGithubVerifier: (api: Writer, body: Json) => api.post<Json>(paths.adminGithubPromotion(), body),
   githubAdmin: (api: Writer, body: Json) => api.post<Json>(paths.adminGithub(), body),
   adoptCandidate: (api: Writer, workId: string, candidateId: number) =>
     api.post<Json>(paths.adminAdoptCandidate(workId, candidateId), {}),
