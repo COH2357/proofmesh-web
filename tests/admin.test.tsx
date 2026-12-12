@@ -1,0 +1,952 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { InviteRecord, TokenRecord } from '../src/api/types';
+import { ConfirmProvider, ToastProvider } from '../src/components/ui';
+import { SessionProvider, writeStoredToken } from '../src/core/session';
+import { AdminPage } from '../src/pages/AdminPage';
+import { mockHost, type Route as MockRoute } from './helpers';
+
+const NOW = Math.floor(Date.now() / 1000);
+
+function sampleOverview(overrides: Record<string, unknown> = {}) {
+  return {
+    maintenance: { enabled: false, updated_at: NOW - 300 },
+    config: {
+      metacognition: true,
+      reload_status: 'applied',
+      persistent: true,
+      advanced_worker_authorization: true,
+      controls: [
+        {
+          key: 'max_concurrency',
+          label: '验证并发上限',
+          help: '同时进行的 Lean 编译数',
+          value: 4,
+          startup: 2,
+          overridden: true,
+          min: 1,
+          max: 32,
+          integer: true,
+        },
+        {
+          key: 'advanced_worker_overrides',
+          label: '高级 Worker 覆盖',
+          help: '按成员授予整题证书权限',
+          value: { chen: false },
+          startup: {},
+          overridden: false,
+          json: true,
+        },
+      ],
+      deployment: [
+        ['数据库', 'postgresql://host/pm', '命令行 --db'],
+        ['公开大屏', true, '命令行 --public-live'],
+      ],
+      goldbach_focus: {
+        registered: true,
+        candidates: ['L-task-001', 'L-task-002'],
+        editable: true,
+        overridden: false,
+        value: { enabled: true, focus_limit: 3, mode: 'auto', task_ids: ['L-task-001'] },
+      },
+    },
+    live: {
+      runtime: {
+        version: '3.0.0-test',
+        backend: 'lean',
+        server_time: NOW,
+        host_started_at: NOW - 7200,
+        verify_runs_total: 200,
+        verify_runs_passed: 184,
+        verify_pass_rate_pct: 92.0,
+        total_compile_seconds: 5400,
+        total_active_minutes: 900,
+      },
+      online: {
+        total_nodes: 14,
+        role_counts: { planner: 2, prover: 8, verifier: 3, researcher: 1 },
+        verifiers: {
+          verifier_mode: 'remote',
+          backend: 'lean',
+          busy_slots: 2,
+          total_slots: 8,
+          online_workers: 2,
+          jobs: { QUEUED: 3, CLAIMED: 2, DONE: 88, FAILED: 4, EXPIRED: 1 },
+          capacity: { lean: { workers: 2, free_slots: 6, queued: 3 } },
+          build_details: [
+            {
+              module: 'ProofMesh.Shared',
+              status: 'READY',
+              assigned_worker: 'worker-01',
+              attempts: 1,
+              waiting_jobs: 0,
+              diagnostic: 'build ok',
+            },
+          ],
+        },
+      },
+      outcomes: {
+        tasks_total: 42,
+        tasks_active: 30,
+        tasks_merged: 12,
+        open_nodes: 51,
+        leased_nodes: 9,
+        needs_replan_nodes: 2,
+        verified_leaves: 310,
+        accepted_decompositions: 45,
+        verified_lines: 18400,
+        pending_replan_proposals: 3,
+      },
+      alerts: [
+        { code: 'NEEDS_REPLAN', message: '2 个节点连续失败，需要 Planner 复查。', severity: 'warning' },
+      ],
+      workers: [
+        {
+          worker_id: 'worker-01',
+          status: 'ONLINE',
+          trusted: true,
+          active_jobs: 1,
+          max_concurrency: 4,
+          worker_version: '3.0.0',
+          health_status: 'HEALTHY',
+          cooldown_until: null,
+          cooldown_reason: null,
+          member_id: 'vera',
+        },
+        {
+          worker_id: 'worker-02',
+          status: 'ONLINE',
+          trusted: false,
+          active_jobs: 0,
+          max_concurrency: 2,
+          worker_version: '2.14.0',
+          health_status: 'COOLDOWN',
+          cooldown_until: NOW + 900,
+          cooldown_reason: 'MANUAL',
+          member_id: 'chen',
+        },
+      ],
+    },
+    gateway: {
+      at: NOW - 120,
+      jobs: [
+        {
+          task: 'L-task-001',
+          account: 'proofmesh-gateway',
+          state: 'accepted',
+          version: 2,
+          submission_id: 'sub_101',
+          published_sha: 'abcdef1234567890abcdef1234567890abcdef12',
+          diagnostic: null,
+        },
+      ],
+    },
+    broadcasts: {
+      schedule: { mode: 'normal', generation: 4, task_id: null, deadline: null },
+      notices: [
+        {
+          id: 1,
+          publisher: 'ada',
+          body: '今晚维护 Mathlib 依赖',
+          audience: 'human',
+          level: 'warning',
+          public: true,
+          action: 'inform',
+          delivered: 10,
+          acknowledged: 6,
+          starts_at: NOW - 3600,
+          expires_at: NOW + 86400,
+          revoked_at: null,
+        },
+      ],
+      leases: [],
+    },
+    github: {
+      deadline: null,
+      requests: [{ login: 'octocat', github_id: 583231, member_id: 'octo', roles: '["prover"]', request_id: 'req_7' }],
+      members: [],
+      legacy: [],
+      audit: [],
+    },
+    ...overrides,
+  };
+}
+
+function adminBaseRoutes(extra: Record<string, MockRoute> = {}): Record<string, MockRoute> {
+  return {
+    'GET /api/web/bootstrap': {
+      body: { github_enabled: true, github_username: 'ada-lovelace', github_bound: true, installer_origin: null },
+    },
+    '/api/health': {
+      body: { ok: true, role: 'admin', roles: ['admin', 'planner'], member_id: 'ada' },
+    },
+    '/api/admin/overview': { body: sampleOverview() },
+    ...extra,
+  };
+}
+
+function renderAdmin(initialPath = '/admin') {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      <SessionProvider>
+        <ToastProvider>
+          <ConfirmProvider>
+            <Routes>
+              <Route path="/admin" element={<AdminPage />} />
+              <Route path="/" element={<div>首页视图</div>} />
+              <Route path="/account" element={<div>个人中心视图</div>} />
+            </Routes>
+          </ConfirmProvider>
+        </ToastProvider>
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('AdminPage access gate', () => {
+  it.each([null, 'named-planner'])('distinguishes Host credentials from named planners (%s)', async (memberId) => {
+    writeStoredToken('pm_mock_planner');
+    const { calls } = mockHost(adminBaseRoutes({
+      'GET /api/web/bootstrap': { body: { github_enabled: false } },
+      '/api/health': { body: { ok: true, role: 'planner', roles: ['planner'], member_id: memberId } },
+    }));
+    renderAdmin();
+    if (memberId === null) {
+      await waitFor(() => expect(calls.some((call) => call.path === '/api/admin/overview')).toBe(true));
+    } else {
+      expect(await screen.findByText('403 · 权限不足')).toBeInTheDocument();
+      expect(calls.some((call) => call.path.startsWith('/api/admin/'))).toBe(false);
+    }
+  });
+
+  it('blocks non-admin members with a 403 gate and never calls /api/admin/* endpoints', async () => {
+    const { calls } = mockHost({
+      'GET /api/web/bootstrap': {
+        body: { github_enabled: true, github_username: 'proofsmith', github_bound: true, installer_origin: null },
+      },
+      '/api/health': { body: { ok: true, role: 'prover', roles: ['prover'], member_id: 'bob' } },
+    });
+
+    renderAdmin('/admin');
+
+    expect(await screen.findByText('403 · 权限不足')).toBeInTheDocument();
+    expect(screen.getByText('当前账号没有管理员权限')).toBeInTheDocument();
+    expect(screen.getByText(/bob/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '返回首页' })).toHaveAttribute('href', '/');
+    expect(calls.some((call) => call.path.startsWith('/api/admin'))).toBe(false);
+  });
+
+  it('shows sign-in guidance for anonymous visitors without firing admin requests', async () => {
+    const { calls } = mockHost({
+      'GET /api/web/bootstrap': {
+        body: { github_enabled: true, github_username: null, github_bound: false, installer_origin: null },
+      },
+    });
+
+    renderAdmin('/admin');
+
+    expect(await screen.findByText('请使用管理员身份登录')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /使用 GitHub 登录/ })).toHaveAttribute('href', '/auth/github/start');
+    expect(screen.getByRole('link', { name: '返回首页' })).toHaveAttribute('href', '/');
+    expect(calls.some((call) => call.path.startsWith('/api/admin'))).toBe(false);
+  });
+
+  it('shows token sign-in and missing credential warning when GitHub login is disabled', async () => {
+    const { calls } = mockHost({
+      'GET /api/web/bootstrap': {
+        body: {
+          github_enabled: false,
+          github_username: null,
+          github_bound: false,
+          installer_origin: null,
+          admin_credential_configured: false,
+        },
+      },
+    });
+
+    renderAdmin('/admin');
+
+    expect(await screen.findByText(/当前 Host 尚未配置管理凭据/)).toBeInTheDocument();
+    expect(screen.getByLabelText('管理员令牌')).toBeInTheDocument();
+    expect(calls.some((call) => call.path.startsWith('/api/admin'))).toBe(false);
+  });
+});
+
+describe('Tab 1: Overview & operations', () => {
+  it('renders overview metrics, toggles maintenance with {enabled} after confirm, and triggers hot reload', async () => {
+    let maintEnabled = false;
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        '/api/admin/overview': () => ({ body: sampleOverview({ maintenance: { enabled: maintEnabled, updated_at: NOW } }) }),
+        'POST /api/admin/maintenance': (init) => {
+          const parsed = JSON.parse(String(init?.body)) as { enabled: boolean };
+          maintEnabled = parsed.enabled;
+          return { body: { enabled: maintEnabled, updated_at: NOW } };
+        },
+        'POST /api/admin/reload': { body: { ok: true, reload_status: 'applied', reloads: 2 } },
+      }),
+    );
+
+    renderAdmin('/admin?tab=overview');
+
+    expect(await screen.findByText('v3.0.0-test')).toBeInTheDocument();
+    expect(screen.getByText('ProofMesh.Shared')).toBeInTheDocument();
+    expect(screen.getByText('2 个节点连续失败，需要 Planner 复查。')).toBeInTheDocument();
+    expect(screen.getByText(/待审批 GitHub 绑定申请（1 条）/)).toBeInTheDocument();
+
+    /* Maintenance mode toggle: confirm modal -> POST { enabled: true } */
+    fireEvent.click(screen.getByRole('button', { name: '开启维护模式' }));
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认开启维护' }));
+
+    await waitFor(() => {
+      const maintCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/maintenance');
+      expect(maintCall?.body).toEqual({ enabled: true });
+    });
+    expect(await screen.findByText('维护模式已开启')).toBeInTheDocument();
+
+    /* Hot config reload: confirm modal -> POST /api/admin/reload */
+    fireEvent.click(screen.getByRole('button', { name: '热重载配置' }));
+    const reloadDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(reloadDialog).getByRole('button', { name: '确认重载' }));
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/reload')).toBe(true);
+    });
+    const reloadMessages = await screen.findAllByText(/配置热重载完成：已载入（累计第 2 次）/);
+    expect(reloadMessages.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('falls back to overview on invalid ?tab and switches tabs via SubTabs', async () => {
+    mockHost(
+      adminBaseRoutes({
+        '/api/admin/invites': { body: [] },
+        '/api/admin/tokens': { body: [] },
+      }),
+    );
+
+    renderAdmin('/admin?tab=unknown-tab');
+
+    expect(await screen.findByText('v3.0.0-test')).toBeInTheDocument();
+    const accessTab = screen.getByRole('tab', { name: '邀请与令牌' });
+    fireEvent.click(accessTab);
+    expect(accessTab).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: '生成新邀请码' })).toBeInTheDocument();
+  });
+});
+
+describe('Tab 2: Invites & tokens (web#78)', () => {
+  const sampleInvites: InviteRecord[] = [
+    {
+      invite_id: 'inv_alpha01',
+      code_hint: 'pmi_…ha01',
+      role: 'prover',
+      roles: ['prover'],
+      max_uses: 20,
+      uses_count: 2,
+      expires_at: NOW + 86400,
+      created_by: 'ada',
+      created_at: NOW - 86400,
+      revoked_at: null,
+      note: '第一批成员',
+      active: true,
+    },
+    {
+      invite_id: 'inv_beta02',
+      code_hint: 'pmi_…ta02',
+      role: 'planner',
+      roles: ['planner'],
+      max_uses: 1,
+      uses_count: 0,
+      expires_at: NOW + 3600,
+      created_by: 'ada',
+      created_at: NOW - 7200,
+      revoked_at: null,
+      note: '高级链接',
+      active: true,
+    },
+  ];
+
+  const sampleTokens: TokenRecord[] = [
+    {
+      token_id: 'tok_dyn1',
+      token_hint: 'pm_…c0d1',
+      member_id: 'chen',
+      role: 'prover',
+      roles: ['prover'],
+      active: true,
+      source: 'dynamic',
+      created_at: NOW - 86400,
+      invite_id: 'inv_alpha01',
+    },
+    {
+      token_id: 'tok_dyn2',
+      token_hint: 'pm_…e2f3',
+      member_id: 'eli',
+      role: 'verifier',
+      roles: ['verifier'],
+      active: true,
+      source: 'dynamic',
+      created_at: NOW - 7200,
+      invite_id: null,
+    },
+    {
+      token_id: null,
+      token_hint: 'static',
+      member_id: 'ada',
+      role: 'admin',
+      roles: ['admin', 'verifier'],
+      active: true,
+      source: 'static',
+      created_at: null,
+      invite_id: null,
+    },
+  ];
+
+  it('creates an invite (201) with one-time secret card, revokes invite, filters tokens+invites with web#78 rules, handles trust/revoke and token_id=null', async () => {
+    const invites = [...sampleInvites];
+    const tokens = sampleTokens.map((t) => ({ ...t, roles: [...t.roles] }));
+
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        '/api/admin/invites': () => ({ body: invites }),
+        '/api/admin/tokens': () => ({ body: tokens }),
+        'POST /api/admin/invites': () => ({
+          status: 201,
+          body: {
+            invite_id: 'inv_new01',
+            code: 'pmi_secret_once_9999',
+            code_hint: 'pmi_…9999',
+            role: 'prover',
+            roles: ['prover'],
+            max_uses: 5,
+            uses_count: 0,
+            expires_at: NOW + 3600 * 12,
+            created_by: 'ada',
+            created_at: NOW,
+            revoked_at: null,
+            note: '测试批',
+            active: true,
+            url: '/join#invite?code=pmi_secret_once_9999&scope=prover',
+          },
+        }),
+        'POST /api/admin/invites/inv_beta02/revoke': () => {
+          invites[1] = { ...invites[1], active: false, revoked_at: NOW };
+          return { body: invites[1] };
+        },
+        'POST /api/admin/tokens/tok_dyn2/trust': (init) => {
+          const { trusted } = JSON.parse(String(init?.body)) as { trusted: boolean };
+          tokens[1].roles = trusted ? ['verifier', 'trusted_verifier'] : ['verifier'];
+          return { body: tokens[1] };
+        },
+        'POST /api/admin/tokens/tok_dyn1/revoke': () => {
+          tokens[0].active = false;
+          return { body: tokens[0] };
+        },
+      }),
+    );
+
+    renderAdmin('/admin?tab=access');
+
+    /* Wait for tables to populate */
+    expect(await screen.findByText('pmi_…ha01')).toBeInTheDocument();
+    expect(screen.getByText('pm_…e2f3')).toBeInTheDocument();
+
+    const scopes = within(screen.getByRole('group', { name: '邀请码角色' }));
+    expect(scopes.getAllByRole('radio')).toHaveLength(2);
+    fireEvent.click(scopes.getByRole('radio', { name: /Planner/ }));
+    expect(scopes.getByRole('radio', { name: /Prover/ })).not.toBeChecked();
+    fireEvent.click(scopes.getByRole('radio', { name: /Prover/ }));
+    fireEvent.change(screen.getByLabelText('备注'), { target: { value: '成'.repeat(81) } });
+    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
+    expect(await screen.findByText(/备注不能超过 240/)).toBeInTheDocument();
+
+    /* Create invite (201) -> shows one-time secret card + full join URL + CopyButton */
+    fireEvent.change(screen.getByLabelText('最大使用次数'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('有效期（小时）'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('备注'), { target: { value: '测试批' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
+
+    expect(await screen.findByText('pmi_secret_once_9999')).toBeInTheDocument();
+    const issued = calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/invites');
+    expect(issued.map((c) => c.body)).toEqual([
+      { role: 'prover', roles: ['prover'], max_uses: 5, expires_hours: 12, note: '测试批' },
+    ]);
+    expect(screen.getByText(/\/join#invite\?code=pmi_secret_once_9999&scope=prover/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '复制邀请码' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '复制邀请链接' })).toBeInTheDocument();
+
+    /* Static token with token_id === null must have disabled action buttons */
+    const tokensRegion = screen.getByRole('region', { name: '成员令牌列表' });
+    const adaRow = within(tokensRegion).getByText('ada').closest('tr')!;
+    const adaButtons = within(adaRow).getAllByRole('button');
+    expect(adaButtons.length).toBeGreaterThanOrEqual(2);
+    for (const btn of adaButtons) {
+      expect(btn).toBeDisabled();
+    }
+
+    /* Toggle trust on dynamic verifier token eli */
+    const eliRow = within(tokensRegion).getByText('eli').closest('tr')!;
+    fireEvent.click(within(eliRow).getByRole('button', { name: '设为可信算力' }));
+    await waitFor(() => {
+      const trustCall = calls.find((c) => c.path === '/api/admin/tokens/tok_dyn2/trust');
+      expect(trustCall?.body).toEqual({ trusted: true });
+    });
+
+    const searchInput = screen.getByRole('searchbox', { name: '按成员 ID 搜索令牌' });
+    const inviteInput = screen.getByRole('searchbox', { name: '按兑换成员 ID 搜索邀请码' });
+    fireEvent.change(searchInput, { target: { value: '  CHeN  ' } });
+
+    const invitesRegion = screen.getByRole('region', { name: '邀请码列表' });
+    expect(within(invitesRegion).getByText('pmi_…ta02')).toBeInTheDocument();
+    fireEvent.change(inviteInput, { target: { value: ' ChE ' } });
+    expect(within(invitesRegion).getByText('pmi_…ha01')).toBeInTheDocument();
+    expect(within(invitesRegion).queryByText('pmi_…ta02')).not.toBeInTheDocument();
+    expect(within(tokensRegion).getByText('chen')).toBeInTheDocument();
+    expect(within(tokensRegion).queryByText('eli')).not.toBeInTheDocument();
+
+    /* Refresh preserves active filter */
+    fireEvent.click(screen.getByRole('button', { name: '刷新列表' }));
+    expect(searchInput).toHaveValue('  CHeN  ');
+    expect(within(tokensRegion).queryByText('eli')).not.toBeInTheDocument();
+
+    /* Clear button clears filter AND returns focus to search input */
+    fireEvent.click(screen.getByRole('button', { name: '清空按成员 ID 搜索令牌' }));
+    expect(searchInput).toHaveValue('');
+    expect(searchInput).toHaveFocus();
+    expect(inviteInput).toHaveValue(' ChE ');
+    fireEvent.click(screen.getByRole('button', { name: '清空按兑换成员 ID 搜索邀请码' }));
+    expect(inviteInput).toHaveFocus();
+    expect(within(invitesRegion).getByText('pmi_…ta02')).toBeInTheDocument();
+
+    /* Revoke invite via confirm */
+    const betaRow = within(invitesRegion).getByText('pmi_…ta02').closest('tr')!;
+    fireEvent.click(within(betaRow).getByRole('button', { name: '撤销' }));
+    const inviteDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(inviteDialog).getByRole('button', { name: '确认撤销' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/invites/inv_beta02/revoke')).toBe(true);
+    });
+
+    /* Revoke dynamic token via confirm */
+    const chenRow = within(tokensRegion).getByText('chen').closest('tr')!;
+    fireEvent.click(within(chenRow).getByRole('button', { name: '撤销令牌' }));
+    const tokenDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(tokenDialog).getByRole('button', { name: '确认撤销' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/tokens/tok_dyn1/revoke')).toBe(true);
+    });
+  });
+});
+
+describe('Tab 3: Notices & settings (409 conflict + advanced_worker_overrides)', () => {
+  it('publishes and revokes notices, handles versioned setting 409 conflict with reload, and saves advanced_worker_overrides', async () => {
+    let settingState = { value: true, startup: true, overridden: false, version: 0 };
+    let rejectWith409 = true;
+
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        '/api/site-notices': {
+          body: {
+            notices: [{ id: 1, body: '今晚维护 Mathlib 依赖', level: 'warning', audience: 'human', public: true }],
+          },
+        },
+        '/api/admin/settings': () => ({ body: { planner_can_create_tasks: { ...settingState } } }),
+        'POST /api/admin/notices': (init) => {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return {
+            body: { id: 2, publisher: 'ada', created_at: NOW, ...body },
+          };
+        },
+        'POST /api/admin/notices/revoke': { body: { revoked: 1 } },
+        'POST /api/admin/settings': (init) => {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          if (body.key === 'planner_can_create_tasks') {
+            if (rejectWith409) {
+              rejectWith409 = false;
+              settingState = { value: false, startup: true, overridden: true, version: 1 };
+              return { status: 409, body: { error: 'setting changed; reload and retry' } };
+            }
+            settingState = {
+              value: Boolean(body.value),
+              startup: true,
+              overridden: true,
+              version: Number(body.expected) + 1,
+            };
+            return { body: { ...settingState } };
+          }
+          return { body: { ok: true } };
+        },
+      }),
+    );
+
+    renderAdmin('/admin?tab=config');
+
+    /* Wait for settings & notices */
+    expect(await screen.findByText('允许 Planner 创建任务')).toBeInTheDocument();
+    expect(screen.getByText('今晚维护 Mathlib 依赖')).toBeInTheDocument();
+
+    /* Publish notice */
+    fireEvent.change(screen.getByLabelText('公告正文'), { target: { value: '新版验证节点已上线' } });
+    fireEvent.click(screen.getByRole('button', { name: '发布公告' }));
+    await waitFor(() => {
+      const pub = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/notices');
+      expect(pub?.body).toMatchObject({ audience: 'human', level: 'info', action: 'inform', body: '新版验证节点已上线' });
+      expect(typeof (pub?.body as Record<string, unknown>).request_key).toBe('string');
+    });
+
+    /* Revoke existing notice #1 */
+    const noticesRegion = screen.getByRole('region', { name: '现有公告列表' });
+    fireEvent.click(within(noticesRegion).getByRole('button', { name: '撤销' }));
+    const revokeDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(revokeDialog).getByRole('button', { name: '确认撤销' }));
+    await waitFor(() => {
+      const rev = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/notices/revoke');
+      expect(rev?.body).toEqual({ notice_id: 1 });
+    });
+
+    /* Trigger 409 conflict on versioned setting planner_can_create_tasks */
+    const settingCard = screen.getByText('planner_can_create_tasks').closest('article')!;
+    const toggle = within(settingCard).getByRole('switch');
+    fireEvent.click(toggle);
+    fireEvent.click(within(settingCard).getByRole('button', { name: '保存设置' }));
+
+    await waitFor(() => {
+      const req = calls.find(
+        (c) => c.method === 'POST' && c.path === '/api/admin/settings' && (c.body as Record<string, unknown>).key === 'planner_can_create_tasks',
+      );
+      expect(req?.body).toEqual({ key: 'planner_can_create_tasks', expected: 0, value: false });
+    });
+
+    expect(await within(settingCard).findByText(/409 冲突/)).toBeInTheDocument();
+
+    /* Click one-click reload button -> fetches v1 and allows clean save with expected: 1 */
+    fireEvent.click(within(settingCard).getByRole('button', { name: '刷新重载' }));
+    expect(await within(settingCard).findByText('v1')).toBeInTheDocument();
+
+    fireEvent.click(within(settingCard).getByRole('switch'));
+    fireEvent.click(within(settingCard).getByRole('button', { name: '保存设置' }));
+    await waitFor(() => {
+      const retryReq = calls
+        .filter((c) => c.method === 'POST' && c.path === '/api/admin/settings')
+        .find((c) => (c.body as Record<string, unknown>).expected === 1);
+      expect(retryReq?.body).toEqual({ key: 'planner_can_create_tasks', expected: 1, value: true });
+    });
+
+    /* Submit advanced_worker_overrides ({ key, member_id, value }) */
+    const overrideSection = screen.getByRole('region', { name: '高级 Worker 成员覆盖' });
+    fireEvent.change(within(overrideSection).getByLabelText('成员 ID'), { target: { value: 'vera' } });
+    fireEvent.click(within(overrideSection).getByRole('button', { name: '保存成员覆盖' }));
+    await waitFor(() => {
+      const overrideCall = calls.find(
+        (c) =>
+          c.method === 'POST' &&
+          c.path === '/api/admin/settings' &&
+          (c.body as Record<string, unknown>).key === 'advanced_worker_overrides',
+      );
+      expect(overrideCall?.body).toEqual({ key: 'advanced_worker_overrides', member_id: 'vera', value: true });
+    });
+  });
+});
+
+describe('Tab 4: Verifiers & health events', () => {
+  it('renders verifiers pool, health events stream, and applies/lifts cooldown via Modal', async () => {
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        '/api/verifiers': {
+          body: {
+            verifier_mode: 'remote',
+            jobs: { QUEUED: 3, CLAIMED: 2, DONE: 88, FAILED: 4 },
+            workers: [
+              {
+                worker_id: 'worker-01',
+                status: 'ONLINE',
+                backend: 'lean',
+                member_id: 'vera',
+                active_jobs: 1,
+                max_concurrency: 4,
+                jobs_completed: 50,
+                jobs_failed: 1,
+                trusted: true,
+                worker_version: '3.0.0',
+                hardware: {
+                  cpu: { logical_cores: 16 },
+                  memory: { total_bytes: 68719476736 },
+                  container: { memory_max_bytes: null },
+                },
+              },
+              {
+                worker_id: 'worker-02',
+                status: 'ONLINE',
+                backend: 'lean',
+                member_id: 'chen',
+                active_jobs: 0,
+                max_concurrency: 2,
+                jobs_completed: 12,
+                jobs_failed: 3,
+                trusted: false,
+                worker_version: '2.14.0',
+              },
+            ],
+          },
+        },
+        '/api/admin/verifiers/health-events': {
+          body: {
+            events: [
+              {
+                id: 11,
+                worker_id: 'worker-02',
+                at: NOW - 600,
+                event: 'WORKER_MANUAL_COOLDOWN',
+                reason: 'toolchain drift',
+              },
+            ],
+          },
+        },
+        'POST /api/admin/verifiers/cooldown': (init) => ({
+          body: { id: 12, at: NOW, event: 'WORKER_MANUAL_COOLDOWN', ...(JSON.parse(String(init?.body)) as object) },
+        }),
+      }),
+    );
+
+    renderAdmin('/admin?tab=verifiers');
+
+    const workersTable = await screen.findByRole('region', { name: '已登记验证节点' });
+    expect(await within(workersTable).findByText('16C · 64 GiB')).toBeInTheDocument();
+    expect(within(workersTable).getByText('worker-01')).toBeInTheDocument();
+    expect(within(workersTable).queryByText(/限额 0/)).not.toBeInTheDocument();
+
+    const eventsTable = screen.getByRole('region', { name: '验证节点健康事件' });
+    expect(await within(eventsTable).findByText('toolchain drift')).toBeInTheDocument();
+
+    /* Set cooldown on worker-01 via Modal */
+    const row1 = within(workersTable).getByText('worker-01').closest('tr')!;
+    fireEvent.click(within(row1).getByRole('button', { name: '设置冷静期' }));
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('冷静时长（秒）'), { target: { value: '300' } });
+    fireEvent.change(within(dialog).getByLabelText('操作原因'), { target: { value: '排查 OOM' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认设置冷静期' }));
+
+    await waitFor(() => {
+      const cdCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/verifiers/cooldown');
+      expect(cdCall?.body).toEqual({
+        worker_id: 'worker-01',
+        duration_seconds: 300,
+        reason: '排查 OOM',
+        scope: 'worker',
+      });
+    });
+
+    /* Lift cooldown on worker-02 via Modal (duration_seconds: null) */
+    const row2 = within(workersTable).getByText('worker-02').closest('tr')!;
+    fireEvent.click(within(row2).getByRole('button', { name: '解除冷静期' }));
+    const liftDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(liftDialog).getByRole('button', { name: '确认解除' }));
+
+    await waitFor(() => {
+      const liftCall = calls
+        .filter((c) => c.method === 'POST' && c.path === '/api/admin/verifiers/cooldown')
+        .find((c) => (c.body as Record<string, unknown>).worker_id === 'worker-02');
+      expect(liftCall?.body).toMatchObject({ worker_id: 'worker-02', duration_seconds: null });
+    });
+  });
+});
+
+describe('Tab 5: GitHub team management', () => {
+  it('approves pending requests with confirm, searches bound members, and adjusts/removes members', async () => {
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        '/api/admin/github': {
+          body: {
+            deadline: null,
+            requests: [
+              { login: 'octocat', github_id: 583231, member_id: 'octo', roles: '["prover"]', request_id: 'req_7' },
+            ],
+            members: [
+              { login: 'proofsmith', github_id: 4410, member_id: 'bob', roles: '["prover"]' },
+              { login: 'ada-lovelace', github_id: 1815, member_id: 'ada', roles: '["admin","planner"]' },
+            ],
+            legacy: [
+              { source: 'tokens.json', member_id: 'chen', token_hint: 'pm_…c0d1', last_used_at: NOW - 3600, revoked_at: null },
+            ],
+            audit: [{ at: NOW - 5400, actor: 'ada', action: 'approve', github_id: 4410, member_id: 'bob' }],
+          },
+        },
+        'POST /api/admin/github': { body: { ok: true } },
+      }),
+    );
+
+    renderAdmin('/admin?tab=github');
+
+    expect(await screen.findByText('@octocat')).toBeInTheDocument();
+    expect(screen.getByText('octo')).toBeInTheDocument();
+
+    /* Approve binding request (via useConfirm) */
+    fireEvent.click(screen.getByRole('button', { name: '批准' }));
+    const approveDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(approveDialog).getByRole('button', { name: '批准绑定' }));
+    await waitFor(() => {
+      const req = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/github');
+      expect(req?.body).toEqual({
+        action: 'approve',
+        github_id: 583231,
+        request_id: 'req_7',
+        member_id: 'octo',
+      });
+    });
+
+    /* Search bound members by login / member_id */
+    const searchInput = screen.getByRole('searchbox', { name: '搜索 GitHub 团队成员' });
+    fireEvent.change(searchInput, { target: { value: 'proofsmith' } });
+
+    const membersRegion = screen.getByRole('region', { name: '已绑定 GitHub 成员' });
+    expect(within(membersRegion).getByText('@proofsmith')).toBeInTheDocument();
+    expect(within(membersRegion).queryByText('@ada-lovelace')).not.toBeInTheDocument();
+
+    /* Adjust roles via Modal */
+    fireEvent.click(within(membersRegion).getByRole('button', { name: '调整角色' }));
+    const roleDialog = await screen.findByRole('dialog');
+    fireEvent.change(within(roleDialog).getByLabelText('成员主角色'), { target: { value: 'planner' } });
+    fireEvent.click(within(roleDialog).getByRole('button', { name: '保存角色' }));
+    await waitFor(() => {
+      const roleCall = calls
+        .filter((c) => c.method === 'POST' && c.path === '/api/admin/github')
+        .find((c) => (c.body as Record<string, unknown>).action === 'roles');
+      expect(roleCall?.body).toMatchObject({ action: 'roles', github_id: 4410, roles: ['planner'] });
+    });
+
+    /* Remove / unbind member via useConfirm */
+    fireEvent.click(within(membersRegion).getByRole('button', { name: '解绑移除' }));
+    const removeDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(removeDialog).getByRole('button', { name: '确认移除' }));
+    await waitFor(() => {
+      const removeCall = calls
+        .filter((c) => c.method === 'POST' && c.path === '/api/admin/github')
+        .find((c) => (c.body as Record<string, unknown>).action === 'remove');
+      expect(removeCall?.body).toMatchObject({ action: 'remove', github_id: 4410 });
+    });
+  });
+});
+
+describe('Tab 6: Goldbach sync & catalogue', () => {
+  it('renders plan + catalogue, opens gap detail modal, creates catalogue task, and updates policy', async () => {
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        '/api/admin/goldbach': {
+          body: {
+            account: 'proofmesh-gateway',
+            mode: 'auto',
+            submit_format: 'source',
+            candidates: ['L-task-001'],
+          },
+        },
+        '/api/admin/goldbach/catalogue': {
+          body: {
+            'L-task-001': { root: 'root', dispatch_enabled: true, priority: 50, catalogue_paused: false, tags: ['goldbach'] },
+            'L-task-008': { root: 'root', dispatch_enabled: true, priority: 25, catalogue_paused: true, tags: ['mathlib'] },
+          },
+        },
+        '/api/admin/goldbach/L-task-001?submit_format=source': {
+          body: {
+            task_id: 'L-task-001',
+            module_name: 'Conjectures.Goldbach.Weak',
+            status: 'MERGED',
+            submit_format: 'source',
+            merge_version: 3,
+            certificate_ready: true,
+            frozen_statement: 'theorem weak_goldbach : True := trivial',
+            source: 'theorem weak_goldbach : True := by trivial',
+            progress: { verified_leaves: 4, total_leaves: 4, open_nodes: 0, leased_nodes: 0 },
+          },
+        },
+        '/api/admin/goldbach/L-task-001?submit_format=kproof': {
+          body: {
+            task_id: 'L-task-001',
+            module_name: 'Conjectures.Goldbach.Weak',
+            status: 'MERGED',
+            submit_format: 'kproof',
+            merge_version: 3,
+            certificate_ready: true,
+            frozen_statement: 'theorem weak_goldbach : True := trivial',
+            source: '-- kproof payload',
+            progress: { verified_leaves: 4, total_leaves: 4, open_nodes: 0, leased_nodes: 0 },
+          },
+        },
+        'POST /api/admin/goldbach/catalogue': {
+          status: 201,
+          body: { task_id: 'L-gap-new', module_name: 'Goldbach.Gap.New', status: 'ACTIVE' },
+        },
+        'POST /api/admin/goldbach/catalogue/L-task-001': {
+          body: { task_id: 'L-task-001', catalogue_paused: true, priority: 88, tags: ['goldbach', 'urgent'] },
+        },
+      }),
+    );
+
+    renderAdmin('/admin?tab=goldbach');
+
+    const catalogueRegion = await screen.findByRole('region', { name: 'Goldbach 目录' });
+    expect(await within(catalogueRegion).findByText('L-task-001')).toBeInTheDocument();
+    expect(within(catalogueRegion).getByText('L-task-008')).toBeInTheDocument();
+
+    /* Open gap detail modal & switch format */
+    fireEvent.click(within(catalogueRegion).getByRole('button', { name: 'L-task-001' }));
+    const gapDialog = await screen.findByRole('dialog');
+    expect(await within(gapDialog).findByText('Conjectures.Goldbach.Weak')).toBeInTheDocument();
+    expect(within(gapDialog).getByText('证书就绪')).toBeInTheDocument();
+
+    fireEvent.click(within(gapDialog).getByRole('button', { name: 'kproof（证书）' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === '/api/admin/goldbach/L-task-001?submit_format=kproof')).toBe(true);
+    });
+    const closeButtons = within(gapDialog).getAllByRole('button', { name: '关闭' });
+    fireEvent.click(closeButtons[closeButtons.length - 1]);
+
+    /* Create new catalogue item */
+    fireEvent.click(screen.getByRole('button', { name: '新建目录项' }));
+    const createDialog = await screen.findByRole('dialog');
+    fireEvent.change(within(createDialog).getByLabelText('Gap 任务 ID（可选）'), { target: { value: 'L-gap-new' } });
+    fireEvent.change(within(createDialog).getByLabelText('Lean 模块名'), { target: { value: 'Goldbach.Gap.New' } });
+    fireEvent.change(within(createDialog).getByLabelText('冻结命题（frozen_statement）'), {
+      target: { value: 'theorem gap_new : True := trivial' },
+    });
+    fireEvent.click(within(createDialog).getByRole('button', { name: '创建目录项' }));
+
+    await waitFor(() => {
+      const createCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/goldbach/catalogue');
+      expect(createCall?.body).toMatchObject({
+        task_id: 'L-gap-new',
+        module_name: 'Goldbach.Gap.New',
+        frozen_statement: 'theorem gap_new : True := trivial',
+      });
+    });
+
+    /* Update catalogue policy */
+    const row = within(catalogueRegion).getByText('L-task-001').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: '调整策略' }));
+    const policyDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(policyDialog).getByRole('switch'));
+    fireEvent.change(within(policyDialog).getByLabelText('优先级 (1-100)'), { target: { value: '88' } });
+    fireEvent.change(within(policyDialog).getByLabelText('标签（逗号分隔）'), { target: { value: 'goldbach, urgent' } });
+    fireEvent.click(within(policyDialog).getByRole('button', { name: '保存策略' }));
+
+    await waitFor(() => {
+      const policyCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/goldbach/catalogue/L-task-001');
+      expect(policyCall?.body).toEqual({
+        catalogue_paused: true,
+        priority: 88,
+        tags: ['goldbach', 'urgent'],
+        expected_tags: ['goldbach'],
+      });
+    });
+  });
+});
