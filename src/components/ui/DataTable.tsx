@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface DataColumn<Row> {
   key: string;
@@ -56,7 +56,9 @@ export function usePagination(total: number, initialPageSize = 20): Pagination {
   const [pageSize, setSize] = useState(initialPageSize);
   const pageCount = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const page = Math.min(Math.max(1, rawPage), pageCount);
-  if (page !== rawPage) setRawPage(page);
+  useEffect(() => {
+    if (page !== rawPage) setRawPage(page);
+  }, [page, rawPage]);
   const start = pageSize > 0 ? (page - 1) * pageSize : 0;
   const end = pageSize > 0 ? Math.min(total, start + pageSize) : total;
   return {

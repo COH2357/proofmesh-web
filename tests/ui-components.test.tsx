@@ -11,6 +11,7 @@ import {
   ToastProvider,
   subTabPanelProps,
   useConfirm,
+  usePagination,
   useToast,
   type ConfirmOptions,
   type DataColumn,
@@ -21,8 +22,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Badge', () => {
-  it('renders a toned pill with an optional title', () => {
+describe('usePagination', () => {
+  function PageProbe({ total }: { total: number }) {
+    const pager = usePagination(total, 2);
+    return (
+      <>
+        <span data-testid="page">{pager.page}</span>
+        <button type="button" onClick={() => pager.setPage(99)}>
+          last
+        </button>
+      </>
+    );
+  }
+
+  it('clamps the current page when the dataset shrinks', async () => {
+    const { rerender } = render(<PageProbe total={6} />);
+    fireEvent.click(screen.getByText('last'));
+    expect(screen.getByTestId('page')).toHaveTextContent('3');
+
+    rerender(<PageProbe total={2} />);
+    await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent('1'));
+  });
+});
+
+describe('Badge', () => {  it('renders a toned pill with an optional title', () => {
     render(
       <Badge tone="pit" title="需要复查">
         失败

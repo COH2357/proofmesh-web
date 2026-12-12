@@ -3,12 +3,18 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { paths } from '@/api/endpoints';
 import { SITE } from '@/config/site';
 import { useSession } from '@/core/session';
 import { CopyButton } from '@/components/CopyButton';
 import { ArrowIcon, BrandLogo } from '@/components/icons';
 import { OnlineBadge } from '@/components/OnlineBadge';
+import {
+  PLATFORMS,
+  detectPlatform,
+  installCommand,
+  safeInstallerOrigin,
+  type Platform,
+} from '@/features/join/install';
 
 export function HomePage() {
   const joinRef = useRef<HTMLElement>(null);
@@ -59,42 +65,6 @@ export function HomePage() {
 }
 
 /* ------------------------------- one-click join ------------------------------ */
-
-export type Platform = 'windows' | 'linux' | 'macos';
-
-const PLATFORMS: Array<{ id: Platform; label: string; hint: string }> = [
-  { id: 'windows', label: 'Windows', hint: '在 PowerShell 中运行。' },
-  { id: 'linux', label: 'Linux / WSL', hint: '在终端中运行，WSL 同样适用。' },
-  { id: 'macos', label: 'macOS', hint: '在「终端」中运行。' },
-];
-
-function detectPlatform(): Platform {
-  const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-  if (/Windows/i.test(agent)) return 'windows';
-  if (/Macintosh|Mac OS X/i.test(agent) && !/iPhone|iPad/i.test(agent)) return 'macos';
-  return 'linux';
-}
-
-/** Accepts only a bare http(s) origin (plus deployment path): the value ends up
- *  in a command that visitors paste into a shell. */
-export function safeInstallerOrigin(value: string | null | undefined): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol)) return null;
-    if (url.username || url.password || url.search || url.hash) return null;
-    const origin = `${url.origin}${url.pathname}`.replace(/\/+$/, '');
-    return /^[A-Za-z0-9:/._~%-]+$/.test(origin) ? origin : null;
-  } catch {
-    return null;
-  }
-}
-
-export function installCommand(platform: Platform, origin: string): string {
-  return platform === 'windows'
-    ? `irm ${origin}${paths.installPs1()} | iex`
-    : `curl -fsSL ${origin}${paths.installSh()} | sh`;
-}
 
 function JoinCard({ sectionRef }: { sectionRef: RefObject<HTMLElement | null> }) {
   const { bootstrap, bootstrapReady } = useSession();

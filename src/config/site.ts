@@ -31,5 +31,5 @@ export const SITE = {
     qqGroup: '839963861',
     qqJoinUrl: 'https://qm.qq.com/q/QOqRXRIByy',
     qrImage: qqGroupQr,
-  } satisfies CommunityConfig as CommunityConfig,
+  } satisfies CommunityConfig,
 } as const;

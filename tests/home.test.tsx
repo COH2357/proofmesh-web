@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { SITE } from '../src/config/site';
-import { installCommand, safeInstallerOrigin } from '../src/pages/HomePage';
+import { installCommand, safeInstallerOrigin } from '../src/features/join/install';
 import { mockHost, sampleSnapshot } from './helpers';
 
 const anonymousHost = (live: unknown = { status: 200, body: sampleSnapshot() }) => ({
