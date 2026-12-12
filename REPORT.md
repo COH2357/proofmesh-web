@@ -8,6 +8,8 @@
 
 ## 1. 结论摘要
 
+公开指南 `/welcome` 独立于成员会话，不请求 Host。阅读或关闭后通过本机 `proofmesh_welcome_seen` 记录选择。
+
 | 项目 | 结果 |
 | --- | --- |
 | 剥离范围 | 控制台 SPA（`#live` / `#workbench` / `#invite` / `#admin`）、个人中心 `/account`、`/join` 与 `/join/form` 入口、KaTeX/markdown-it 资源、安装与接入提示词模板 |

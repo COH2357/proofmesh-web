@@ -30,8 +30,12 @@ import { SessionProvider, useSession } from '@/core/session';
 import { CopyButton } from '@/components/CopyButton';
 import { SiteHeader } from '@/components/SiteHeader';
 import { ConfirmProvider, SiteNoticeBar, ToastProvider } from '@/components/ui';
+import { WelcomeBanner } from '@/features/welcome/WelcomeBanner';
 import { HomePage } from '@/pages/HomePage';
 
+const WelcomePage = lazy(() =>
+  import('@/features/welcome/WelcomePage').then((module) => ({ default: module.WelcomePage })),
+);
 const MonitorPage = lazy(() =>
   import('@/pages/MonitorPage').then((module) => ({ default: module.MonitorPage })),
 );
@@ -65,6 +69,7 @@ function Layout() {
         跳到正文
       </a>
       <SiteHeader />
+      <WelcomeBanner />
       <SiteNoticeBar notices={notices} />
       <main id="content" tabIndex={-1}>
         <Suspense fallback={<PageFallback />}>
@@ -144,33 +149,40 @@ function TaskAliasRedirect() {
   return <Navigate to={`/workbench/${encodeURIComponent(taskId)}`} replace />;
 }
 
+function SessionLayout() {
+  return (
+    <SessionProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <Layout />
+        </ConfirmProvider>
+      </ToastProvider>
+    </SessionProvider>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <SessionProvider>
-        <ToastProvider>
-          <ConfirmProvider>
-            <Routes>
-              <Route element={<Layout />}>
-                <Route index element={<Home />} />
-                <Route path="monitor" element={<MonitorPage />} />
-                <Route path="workbench" element={<WorkbenchPage />} />
-                <Route path="workbench/:taskId" element={<WorkbenchPage />} />
-                <Route path="tasks" element={<Navigate to="/workbench" replace />} />
-                <Route path="tasks/:taskId" element={<TaskAliasRedirect />} />
-                <Route path="join" element={<JoinPage />} />
-                <Route path="join/form" element={<JoinPage />} />
-                <Route path="auth/github/account" element={<AccountPage />} />
-                <Route path="account" element={<AccountPage />} />
-                <Route path="admin" element={<AdminPage />} />
-                <Route path="live" element={<Navigate to="/monitor" replace />} />
-                <Route path="status" element={<Navigate to="/monitor" replace />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Route>
-            </Routes>
-          </ConfirmProvider>
-        </ToastProvider>
-      </SessionProvider>
+      <Routes>
+        <Route path="welcome" element={<Suspense fallback={<PageFallback />}><WelcomePage /></Suspense>} />
+        <Route element={<SessionLayout />}>
+          <Route index element={<Home />} />
+          <Route path="monitor" element={<MonitorPage />} />
+          <Route path="workbench" element={<WorkbenchPage />} />
+          <Route path="workbench/:taskId" element={<WorkbenchPage />} />
+          <Route path="tasks" element={<Navigate to="/workbench" replace />} />
+          <Route path="tasks/:taskId" element={<TaskAliasRedirect />} />
+          <Route path="join" element={<JoinPage />} />
+          <Route path="join/form" element={<JoinPage />} />
+          <Route path="auth/github/account" element={<AccountPage />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="admin" element={<AdminPage />} />
+          <Route path="live" element={<Navigate to="/monitor" replace />} />
+          <Route path="status" element={<Navigate to="/monitor" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
     </BrowserRouter>
   );
 }

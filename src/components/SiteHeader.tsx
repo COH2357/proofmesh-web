@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { paths } from '@/api/endpoints';
 import { useSession } from '@/core/session';
+import { WelcomeLink } from '@/features/welcome/WelcomeBanner';
 import { useTheme } from '@/core/theme';
 import { BrandLogo, GithubMark, MoonIcon, SunIcon } from './icons';
 
@@ -26,6 +27,7 @@ export function SiteHeader() {
         {isAdmin ? <NavLink to="/admin">管理</NavLink> : null}
       </nav>
       <div className="header-actions">
+        <WelcomeLink />
         <AuthControl />
         <ThemeToggle />
       </div>
@@ -33,7 +35,7 @@ export function SiteHeader() {
   );
 }
 
-function ThemeToggle() {
+export function ThemeToggle() {
   const { theme, toggle } = useTheme();
   const dark = theme === 'dark';
   return (
