@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useLayoutEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '@/api/client';
 import { POLL_INTERVAL_MS } from '@/api/config';
 import { commands, reads } from '@/api/endpoints';
@@ -44,7 +44,7 @@ export function AgentsSection({ identityKey }: AgentsSectionProps) {
   const [busySlot, setBusySlot] = useState<number | null>(null);
   const [revokingAgentId, setRevokingAgentId] = useState<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (report && isFiniteNumber(report.desired_count)) {
       setDesiredDraft(String(report.desired_count));
       setCountError('');

@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InviteRecord, TokenRecord } from '../src/api/types';
 import { ConfirmProvider, ToastProvider } from '../src/components/ui';
-import { SessionProvider } from '../src/core/session';
+import { SessionProvider, writeStoredToken } from '../src/core/session';
 import { AdminPage } from '../src/pages/AdminPage';
 import { mockHost, type Route as MockRoute } from './helpers';
 
@@ -213,6 +213,21 @@ afterEach(() => {
 });
 
 describe('AdminPage access gate', () => {
+  it.each([null, 'named-planner'])('distinguishes Host credentials from named planners (%s)', async (memberId) => {
+    writeStoredToken('pm_mock_planner');
+    const { calls } = mockHost(adminBaseRoutes({
+      'GET /api/web/bootstrap': { body: { github_enabled: false } },
+      '/api/health': { body: { ok: true, role: 'planner', roles: ['planner'], member_id: memberId } },
+    }));
+    renderAdmin();
+    if (memberId === null) {
+      await waitFor(() => expect(calls.some((call) => call.path === '/api/admin/overview')).toBe(true));
+    } else {
+      expect(await screen.findByText('403 · 权限不足')).toBeInTheDocument();
+      expect(calls.some((call) => call.path.startsWith('/api/admin/'))).toBe(false);
+    }
+  });
+
   it('blocks non-admin members with a 403 gate and never calls /api/admin/* endpoints', async () => {
     const { calls } = mockHost({
       'GET /api/web/bootstrap': {

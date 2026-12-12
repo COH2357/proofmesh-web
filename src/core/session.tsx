@@ -247,7 +247,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const roles = useMemo(() => healthRoles(currentHealth), [currentHealth]);
 
   const value = useMemo<SessionValue>(() => {
-    const isAdmin = roles.includes('admin');
+    // Host credentials have primary role planner and no named member.
+    const hostAdmin = currentHealth?.role === 'planner' && currentHealth.member_id === null;
+    const isAdmin = roles.includes('admin') || hostAdmin;
     return {
       bootstrap,
       bootstrapReady,
