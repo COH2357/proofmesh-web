@@ -1,178 +1,317 @@
-/* The complete Host REST surface consumed by the console.
+/* The Host surface consumed by the web front end.
  *
- * Every network call in the app goes through one of these functions — that is
- * the frontend/backend seam. There is no other place that knows a URL.
- * Field-level details for each payload are documented in REPORT.md §API.
+ * Every network call and every Host link goes through this module — it is the
+ * frontend/backend seam and the only place that knows a URL (enforced by
+ * tests/contract.test.ts). Routes mirror the Host router (ProofMesh
+ * `rust/crates/pm-router`, remaining routes proxied to the Python Host);
+ * payload shapes live in ./types and ./live.
  */
 
+import type { LiveSnapshot } from './live';
 import type {
+  AdminOverview,
+  AdminSettingsResponse,
+  AdoptCandidateResult,
+  AgentNoticesResponse,
+  AgentsActivityReport,
+  AgentsReport,
   BootstrapResponse,
+  CataloguePolicyBody,
+  ClientBundleManifest,
+  CommandResult,
+  CooldownBody,
+  CreateInviteBody,
+  CreateInviteResult,
+  CreateTaskBody,
+  DispatchQueue,
+  ExplorationFeed,
+  GithubAccount,
+  GithubAccountCommand,
+  GithubAdminBody,
+  GithubReport,
   GithubSession,
+  GoldbachCatalogue,
+  GoldbachGap,
+  GoldbachPlan,
+  HealthEvent,
+  HealthEventsResponse,
   HostHealth,
   HostRuntime,
   InviteRecord,
   Json,
-  ModelCatalogResponse,
+  Leaderboard,
+  MaintenanceState,
+  McpCallResponse,
+  MergedProof,
+  ModelCatalog,
+  NodeAction,
+  NodeActionBodies,
+  NodeActionResults,
+  PostNoteBody,
+  PostNoteResult,
+  ProposalReviewBody,
+  ProposalReviewResult,
+  PublishedNotice,
+  PublishNoticeBody,
+  RedeemInviteBody,
   RedeemResponse,
+  RevokeAgentBody,
+  SetAgentsBody,
   SiteNoticesResponse,
+  TaskCredits,
+  TaskDetail,
   TaskListItem,
+  TaskNotesResponse,
+  TaskPolicyBody,
+  TaskPolicyResult,
+  TaskVerifications,
   TokenRecord,
+  ToolkitSearchParams,
+  ToolkitSearchResponse,
+  UpdateSettingBody,
+  VerifierPool,
 } from './types';
 
+const enc = encodeURIComponent;
+
+function withQuery(path: string, params: Record<string, string | number | boolean | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, String(value));
+  }
+  const query = search.toString();
+  return query ? `${path}?${query}` : path;
+}
+
 export const paths = {
+  /* deployment & identity */
   bootstrap: () => '/api/web/bootstrap',
   runtime: () => '/api/runtime',
   health: () => '/api/health',
-  siteNotices: () => '/api/site-notices',
+
+  /* public & observability */
   clusterLive: (publicView = false) => `/api/cluster/live${publicView ? '?public=1' : ''}`,
+  siteNotices: () => '/api/site-notices',
+  agentNotices: () => '/api/notices',
   leaderboard: () => '/api/leaderboard',
-  modelTiers: (modelId?: string) =>
-    modelId ? `/api/models/tiers?model_id=${encodeURIComponent(modelId)}` : '/api/models/tiers',
+  modelTiers: (modelId?: string) => withQuery('/api/models/tiers', { model_id: modelId?.trim() }),
+  verifiers: () => '/api/verifiers',
+  dispatchQueue: (params: { model_id?: string; ready_only?: boolean } = {}) =>
+    withQuery('/api/dispatch/queue', {
+      model_id: params.model_id?.trim() || 'unknown',
+      ready_only: params.ready_only ? 'true' : undefined,
+    }),
+  toolkitSearch: (params: ToolkitSearchParams) =>
+    withQuery('/api/toolkit/search', {
+      query: params.query,
+      limit: params.limit,
+      offset: params.offset,
+      only_importable: params.only_importable === undefined ? undefined : params.only_importable ? 1 : 0,
+      task_id: params.task_id,
+    }),
+
+  /* onboarding & artifacts */
+  installSh: () => '/install.sh',
+  installPs1: () => '/install.ps1',
+  clientArchive: () => '/client.pyz',
+  clientArchiveDigest: () => '/client.pyz.sha256',
+  clientBundle: () => '/client-bundle.json',
+  invitesRedeem: () => '/api/invites/redeem',
+
+  /* GitHub OAuth & account */
+  githubSession: () => '/auth/github/session',
+  githubJoin: () => '/api/github/join',
+  githubStart: () => '/auth/github/start',
+  githubAccount: () => '/auth/github/account',
+  githubLogout: () => '/auth/github/logout',
+  meAgents: () => '/api/me/agents',
+  meAgentsActivity: () => '/api/me/agents?activity=1',
+  meAgentsRevoke: () => '/api/me/agents/revoke',
+
+  /* tasks & workbench */
   tasks: () => '/api/tasks',
-  task: (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}`,
+  task: (taskId: string) => `/api/tasks/${enc(taskId)}`,
   taskMerged: (taskId: string) => `${paths.task(taskId)}/merged`,
   taskCredits: (taskId: string) => `${paths.task(taskId)}/credits`,
   taskVerifications: (taskId: string) => `${paths.task(taskId)}/verifications`,
   taskNotes: (taskId: string) => `${paths.task(taskId)}/notes`,
-  taskExplorations: (taskId: string, workId: string, sinceId: number) =>
-    `${paths.task(taskId)}/explorations?work_id=${encodeURIComponent(workId)}&since_id=${sinceId}&limit=1`,
-  taskNode: (taskId: string, nodeId: string) =>
-    `${paths.task(taskId)}/nodes/${encodeURIComponent(nodeId)}`,
-  taskNodeAction: (
-    taskId: string,
-    nodeId: string,
-    action: 'replan' | 'guidance' | 'release' | 'routing' | 'review-count-counterexample',
-  ) => `${paths.taskNode(taskId, nodeId)}/${action}`,
+  taskExplorations: (taskId: string, params: { work_id?: string | number; since_id?: number; limit?: number } = {}) =>
+    withQuery(`${paths.task(taskId)}/explorations`, params),
+  taskNodeAction: (taskId: string, nodeId: string, action: NodeAction) =>
+    `${paths.task(taskId)}/nodes/${enc(nodeId)}/${action}`,
   taskProposalReview: (taskId: string, proposalId: string) =>
-    `${paths.task(taskId)}/proposals/${encodeURIComponent(proposalId)}/review`,
+    `${paths.task(taskId)}/proposals/${enc(proposalId)}/review`,
   taskPolicy: (taskId: string) => `${paths.task(taskId)}/policy`,
-  dispatchQueue: (params: { model_id?: string; ready_only?: boolean } = {}) => {
-    const search = new URLSearchParams();
-    search.set('model_id', params.model_id?.trim() || 'unknown');
-    if (params.ready_only) search.set('ready_only', 'true');
-    return `/api/dispatch/queue?${search.toString()}`;
-  },
-  verifiers: () => '/api/verifiers',
-  meAgents: () => '/api/me/agents',
-  meAgentsActivity: () => '/api/me/agents?activity=1',
-  meAgentsRevoke: () => '/api/me/agents/revoke',
-  invitesRedeem: () => '/api/invites/redeem',
+  mcp: () => '/mcp',
+
+  /* admin console */
   adminOverview: () => '/api/admin/overview',
+  adminMaintenance: () => '/api/admin/maintenance',
+  adminReload: () => '/api/admin/reload',
   adminInvites: () => '/api/admin/invites',
+  adminInviteRevoke: (inviteId: string) => `/api/admin/invites/${enc(inviteId)}/revoke`,
   adminTokens: () => '/api/admin/tokens',
-  adminRevoke: (group: 'invites' | 'tokens', id: string) =>
-    `/api/admin/${group}/${encodeURIComponent(id)}/revoke`,
-  adminTokenTrust: (id: string) => `/api/admin/tokens/${encodeURIComponent(id)}/trust`,
-  adminSettings: () => '/api/admin/settings',
+  adminTokenRevoke: (tokenId: string) => `/api/admin/tokens/${enc(tokenId)}/revoke`,
+  adminTokenTrust: (tokenId: string) => `/api/admin/tokens/${enc(tokenId)}/trust`,
   adminNotices: () => '/api/admin/notices',
   adminNoticesRevoke: () => '/api/admin/notices/revoke',
-  adminReload: () => '/api/admin/reload',
+  adminSettings: () => '/api/admin/settings',
   adminVerifierCooldown: () => '/api/admin/verifiers/cooldown',
+  adminHealthEvents: (after?: number) => withQuery('/api/admin/verifiers/health-events', { after }),
   adminGithub: () => '/api/admin/github',
-  adminAdoptCandidate: (workId: string, candidateId: number) =>
-    `/api/admin/explorations/${encodeURIComponent(workId)}/candidates/${candidateId}/adopt`,
-  githubSession: () => '/auth/github/session',
-  githubLogout: () => '/auth/github/logout',
-  githubStart: () => '/auth/github/start',
-  githubJoin: () => '/api/github/join',
-  githubAccount: () => '/auth/github/account',
-  mcp: () => '/mcp',
-  clientArchive: () => '/client.pyz',
-  clientArchiveDigest: () => '/client.pyz.sha256',
-  clientBundle: () => '/client-bundle.json',
-  installSh: () => '/install.sh',
-  installPs1: () => '/install.ps1',
+  adminAdoptCandidate: (workId: string | number, candidateId: number) =>
+    `/api/admin/explorations/${enc(String(workId))}/candidates/${candidateId}/adopt`,
+  adminGoldbach: () => '/api/admin/goldbach',
+  adminGoldbachGap: (gap: string, submitFormat?: 'source' | 'kproof') =>
+    withQuery(`/api/admin/goldbach/${enc(gap)}`, { submit_format: submitFormat }),
+  adminGoldbachCatalogue: () => '/api/admin/goldbach/catalogue',
+  adminGoldbachCataloguePolicy: (taskId: string) => `/api/admin/goldbach/catalogue/${enc(taskId)}`,
 } as const;
-
-/* ------------------------------- read models ------------------------------ */
 
 export interface Reader {
   get<T>(path: string, options?: { signal?: AbortSignal; noCache?: boolean }): Promise<T>;
 }
 
-export const reads = {
-  bootstrap: (api: Reader) => api.get<BootstrapResponse>(paths.bootstrap()),
-  runtime: (api: Reader) => api.get<HostRuntime>(paths.runtime()),
-  health: (api: Reader) => api.get<HostHealth>(paths.health()),
-  siteNotices: (api: Reader) => api.get<SiteNoticesResponse>(paths.siteNotices()),
-  clusterLive: (api: Reader, publicView: boolean) =>
-    api.get<Json>(paths.clusterLive(publicView)),
-  leaderboard: (api: Reader) => api.get<Json>(paths.leaderboard()),
-  modelTiers: (api: Reader, modelId?: string) =>
-    api.get<ModelCatalogResponse>(paths.modelTiers(modelId)),
-  tasks: (api: Reader) => api.get<TaskListItem[]>(paths.tasks()),
-  task: (api: Reader, taskId: string) => api.get<Json>(paths.task(taskId)),
-  taskMerged: (api: Reader, taskId: string) => api.get<Json>(paths.taskMerged(taskId)),
-  taskCredits: (api: Reader, taskId: string) => api.get<Json>(paths.taskCredits(taskId)),
-  taskVerifications: (api: Reader, taskId: string) =>
-    api.get<Json>(paths.taskVerifications(taskId)),
-  taskNotes: (api: Reader, taskId: string) => api.get<Json>(paths.taskNotes(taskId)),
-  dispatchQueue: (api: Reader, params: { model_id?: string; ready_only?: boolean }) =>
-    api.get<Json>(paths.dispatchQueue(params)),
-  verifiers: (api: Reader) => api.get<Json>(paths.verifiers()),
-  meAgents: (api: Reader) => api.get<Json>(paths.meAgents()),
-  meAgentsActivity: (api: Reader) => api.get<Json>(paths.meAgentsActivity()),
-  invites: (api: Reader) => api.get<InviteRecord[]>(paths.adminInvites()),
-  tokens: (api: Reader) => api.get<TokenRecord[]>(paths.adminTokens()),
-  adminOverview: (api: Reader) => api.get<Json>(paths.adminOverview()),
-  adminGithub: (api: Reader) => api.get<Json>(paths.adminGithub()),
-  joinPolicy: (api: Reader) => api.get<{ open_registration: boolean }>(paths.githubJoin()),
-  githubSession: (api: Reader) => api.get<GithubSession>(paths.githubSession()),
-};
-
-/* ------------------------------- commands -------------------------------- */
-
 export interface Writer {
   post<T>(path: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<T>;
 }
 
-export const commands = {
-  /** body: {count?: number, stop?: number[]} — desired parallel Prover count. */
-  setAgents: (api: Writer, body: Json) => api.post<Json>(paths.meAgents(), body),
-  /** body: {agent_id, access_id} — revoke a device authorization from /account. */
-  revokeAgentAccess: (api: Writer, body: Json) => api.post<Json>(paths.meAgentsRevoke(), body),
-  logoutGithub: (api: Writer) => api.post<Json>(paths.githubLogout(), {}),
-  /** body: {code, member_id, roles[]} */
-  redeemInvite: (api: Writer, body: { code: string; member_id: string; roles: string[] }) =>
-    api.post<RedeemResponse>(paths.invitesRedeem(), body),
-  /** body: {role, roles[], max_uses, expires_hours, note} */
-  createInvite: (api: Writer, body: Json) => api.post<Json>(paths.adminInvites(), body),
-  revokeInvite: (api: Writer, id: string) => api.post<Json>(paths.adminRevoke('invites', id), {}),
-  revokeToken: (api: Writer, id: string) => api.post<Json>(paths.adminRevoke('tokens', id), {}),
-  setTokenTrust: (api: Writer, id: string, trusted: boolean) =>
-    api.post<Json>(paths.adminTokenTrust(id), { trusted }),
-  /** body: {audience, public, level, action, task_id, starts_at, expires_at, deadline, body, request_key} */
-  publishNotice: (api: Writer, body: Json) => api.post<Json>(paths.adminNotices(), body),
-  revokeNotice: (api: Writer, noticeId: number | string) =>
-    api.post<Json>(paths.adminNoticesRevoke(), { notice_id: noticeId }),
-  reloadConfiguration: (api: Writer) => api.post<Json>(paths.adminReload(), {}),
-  /** body: {key, expected, value} or {key, member_id, value} for advanced_worker_overrides */
-  updateSetting: (api: Writer, body: Json) => api.post<Json>(paths.adminSettings(), body),
-  cooldownWorker: (api: Writer, body: Json) =>
-    api.post<Json>(paths.adminVerifierCooldown(), body),
-  githubAdmin: (api: Writer, body: Json) => api.post<Json>(paths.adminGithub(), body),
-  adoptCandidate: (api: Writer, workId: string, candidateId: number) =>
-    api.post<Json>(paths.adminAdoptCandidate(workId, candidateId), {}),
-  postNote: (api: Writer, taskId: string, body: { kind: string; node_id: string | null; content: string }) =>
-    api.post<Json>(paths.taskNotes(taskId), body),
-  /** Guidance / replan / routing / release are all node-scoped commands. */
-  nodeCommand: (
-    api: Writer,
+type Signal = AbortSignal | undefined;
+
+export const reads = {
+  /* deployment & identity */
+  bootstrap: (api: Reader) => api.get<Partial<BootstrapResponse>>(paths.bootstrap()),
+  runtime: (api: Reader) => api.get<HostRuntime>(paths.runtime()),
+  health: (api: Reader) => api.get<HostHealth>(paths.health()),
+  joinPolicy: (api: Reader, signal?: Signal) =>
+    api.get<{ open_registration: boolean }>(paths.githubJoin(), { signal }),
+  githubSession: (api: Reader) => api.get<GithubSession>(paths.githubSession()),
+
+  /* public & observability */
+  clusterLive: (api: Reader, publicView: boolean, signal?: Signal) =>
+    api.get<LiveSnapshot>(paths.clusterLive(publicView), { signal }),
+  siteNotices: (api: Reader, signal?: Signal) => api.get<SiteNoticesResponse>(paths.siteNotices(), { signal }),
+  agentNotices: (api: Reader, signal?: Signal) => api.get<AgentNoticesResponse>(paths.agentNotices(), { signal }),
+  leaderboard: (api: Reader, signal?: Signal) => api.get<Leaderboard>(paths.leaderboard(), { signal }),
+  modelTiers: (api: Reader, modelId?: string, signal?: Signal) =>
+    api.get<ModelCatalog>(paths.modelTiers(modelId), { signal }),
+  verifiers: (api: Reader, signal?: Signal) => api.get<VerifierPool>(paths.verifiers(), { signal }),
+  dispatchQueue: (api: Reader, params: { model_id?: string; ready_only?: boolean }, signal?: Signal) =>
+    api.get<DispatchQueue>(paths.dispatchQueue(params), { signal }),
+  toolkitSearch: (api: Reader, params: ToolkitSearchParams, signal?: Signal) =>
+    api.get<ToolkitSearchResponse>(paths.toolkitSearch(params), { signal }),
+  clientBundle: (api: Reader, signal?: Signal) => api.get<ClientBundleManifest>(paths.clientBundle(), { signal }),
+
+  /* account */
+  meAgents: (api: Reader, signal?: Signal) => api.get<AgentsReport>(paths.meAgents(), { signal }),
+  meAgentsActivity: (api: Reader, signal?: Signal) =>
+    api.get<AgentsActivityReport>(paths.meAgentsActivity(), { signal }),
+
+  /* tasks & workbench */
+  tasks: (api: Reader, signal?: Signal) => api.get<TaskListItem[]>(paths.tasks(), { signal }),
+  task: (api: Reader, taskId: string, signal?: Signal) => api.get<TaskDetail>(paths.task(taskId), { signal }),
+  taskMerged: (api: Reader, taskId: string, signal?: Signal) =>
+    api.get<MergedProof>(paths.taskMerged(taskId), { signal }),
+  taskCredits: (api: Reader, taskId: string, signal?: Signal) =>
+    api.get<TaskCredits>(paths.taskCredits(taskId), { signal }),
+  taskVerifications: (api: Reader, taskId: string, signal?: Signal) =>
+    api.get<TaskVerifications>(paths.taskVerifications(taskId), { signal }),
+  taskNotes: (api: Reader, taskId: string, signal?: Signal) =>
+    api.get<TaskNotesResponse>(paths.taskNotes(taskId), { signal }),
+  taskExplorations: (
+    api: Reader,
     taskId: string,
-    nodeId: string,
-    action: 'replan' | 'guidance' | 'release' | 'routing' | 'review-count-counterexample',
-    body: Json,
-  ) => api.post<Json>(paths.taskNodeAction(taskId, nodeId, action), body),
-  reviewProposal: (api: Writer, taskId: string, proposalId: string, body: Json) =>
-    api.post<Json>(paths.taskProposalReview(taskId, proposalId), body),
-  updatePolicy: (api: Writer, taskId: string, body: Json) =>
-    api.post<Json>(paths.taskPolicy(taskId), body),
-  /** MCP over HTTP: used by the workbench for verify_draft and counterexample review. */
+    params: { work_id?: string | number; since_id?: number; limit?: number },
+    signal?: Signal,
+  ) => api.get<ExplorationFeed>(paths.taskExplorations(taskId, params), { signal }),
+
+  /* admin console */
+  adminOverview: (api: Reader, signal?: Signal) => api.get<AdminOverview>(paths.adminOverview(), { signal }),
+  invites: (api: Reader, signal?: Signal) => api.get<InviteRecord[]>(paths.adminInvites(), { signal }),
+  tokens: (api: Reader, signal?: Signal) => api.get<TokenRecord[]>(paths.adminTokens(), { signal }),
+  adminSettings: (api: Reader, signal?: Signal) => api.get<AdminSettingsResponse>(paths.adminSettings(), { signal }),
+  healthEvents: (api: Reader, after?: number, signal?: Signal) =>
+    api.get<HealthEventsResponse>(paths.adminHealthEvents(after), { signal }),
+  adminGithub: (api: Reader, signal?: Signal) => api.get<GithubReport>(paths.adminGithub(), { signal }),
+  goldbachPlan: (api: Reader, signal?: Signal) => api.get<GoldbachPlan>(paths.adminGoldbach(), { signal }),
+  goldbachGap: (api: Reader, gap: string, submitFormat?: 'source' | 'kproof', signal?: Signal) =>
+    api.get<GoldbachGap>(paths.adminGoldbachGap(gap, submitFormat), { signal }),
+  goldbachCatalogue: (api: Reader, signal?: Signal) =>
+    api.get<GoldbachCatalogue>(paths.adminGoldbachCatalogue(), { signal }),
+};
+
+let mcpRequestId = 0;
+
+export const commands = {
+  /* account (POST /auth/github/account accepts four command bodies) */
+  githubAccount: (api: Writer, signal?: Signal) =>
+    api.post<GithubAccount>(paths.githubAccount(), {}, { signal }),
+  githubAccountCommand: (api: Writer, body: GithubAccountCommand) =>
+    api.post<GithubAccount>(paths.githubAccount(), body),
+  bindLegacyToken: (api: Writer, token: string) => commands.githubAccountCommand(api, { token }),
+  joinGithub: (api: Writer, body: { code: string; member_id: string; roles: string[] }) =>
+    api.post<unknown>(paths.githubJoin(), body),
+  joinWithInvite: (api: Writer, body: { code: string; member_id: string; roles: string[] }) =>
+    commands.githubAccountCommand(api, body),
+  revokeDevice: (api: Writer, deviceId: string | number) =>
+    commands.githubAccountCommand(api, { revoke_device: deviceId }),
+  logoutGithub: (api: Writer) => api.post<unknown>(paths.githubLogout(), {}),
+  setAgents: (api: Writer, body: SetAgentsBody) => api.post<AgentsReport>(paths.meAgents(), body),
+  revokeAgentAccess: (api: Writer, body: RevokeAgentBody) => api.post<AgentsReport>(paths.meAgentsRevoke(), body),
+  redeemInvite: (api: Writer, body: RedeemInviteBody) => api.post<RedeemResponse>(paths.invitesRedeem(), body),
+
+  /* tasks & workbench */
+  createTask: (api: Writer, body: CreateTaskBody) => api.post<TaskDetail>(paths.tasks(), body),
+  postNote: (api: Writer, taskId: string, body: PostNoteBody) =>
+    api.post<PostNoteResult>(paths.taskNotes(taskId), body),
+  nodeCommand: <A extends NodeAction>(api: Writer, taskId: string, nodeId: string, action: A, body: NodeActionBodies[A]) =>
+    api.post<NodeActionResults[A]>(paths.taskNodeAction(taskId, nodeId, action), body),
+  reviewProposal: (api: Writer, taskId: string, proposalId: string, body: ProposalReviewBody) =>
+    api.post<ProposalReviewResult>(paths.taskProposalReview(taskId, proposalId), body),
+  updatePolicy: (api: Writer, taskId: string, body: TaskPolicyBody) =>
+    api.post<TaskPolicyResult>(paths.taskPolicy(taskId), body),
+  /** MCP over HTTP (`tools/call`), e.g. `verify_draft`, `set_node_dispatch`. */
   callMcpTool: (api: Writer, name: string, args: Json) =>
-    api.post<Json>(paths.mcp(), {
+    api.post<McpCallResponse>(paths.mcp(), {
       jsonrpc: '2.0',
-      id: 1,
+      id: ++mcpRequestId,
       method: 'tools/call',
       params: { name, arguments: args },
     }),
+
+  /* admin console */
+  setMaintenance: (api: Writer, enabled: boolean) => api.post<MaintenanceState>(paths.adminMaintenance(), { enabled }),
+  reloadConfiguration: (api: Writer) => api.post<CommandResult>(paths.adminReload(), {}),
+  createInvite: (api: Writer, body: CreateInviteBody) => api.post<CreateInviteResult>(paths.adminInvites(), body),
+  revokeInvite: (api: Writer, inviteId: string) => api.post<CommandResult>(paths.adminInviteRevoke(inviteId), {}),
+  revokeToken: (api: Writer, tokenId: string) => api.post<TokenRecord>(paths.adminTokenRevoke(tokenId), {}),
+  setTokenTrust: (api: Writer, tokenId: string, trusted: boolean) =>
+    api.post<TokenRecord>(paths.adminTokenTrust(tokenId), { trusted }),
+  publishNotice: (api: Writer, body: PublishNoticeBody) => api.post<PublishedNotice>(paths.adminNotices(), body),
+  revokeNotice: (api: Writer, noticeId: number) =>
+    api.post<{ revoked: number }>(paths.adminNoticesRevoke(), { notice_id: noticeId }),
+  updateSetting: (api: Writer, body: UpdateSettingBody) => api.post<CommandResult>(paths.adminSettings(), body),
+  cooldownWorker: (api: Writer, body: CooldownBody) => api.post<HealthEvent>(paths.adminVerifierCooldown(), body),
+  githubAdmin: (api: Writer, body: GithubAdminBody) => api.post<CommandResult>(paths.adminGithub(), body),
+  adoptCandidate: (api: Writer, workId: string | number, candidateId: number) =>
+    api.post<AdoptCandidateResult>(paths.adminAdoptCandidate(workId, candidateId), {}),
+  createCatalogueTask: (api: Writer, body: CreateTaskBody) =>
+    api.post<TaskDetail>(paths.adminGoldbachCatalogue(), body),
+  updateCataloguePolicy: (api: Writer, taskId: string, body: CataloguePolicyBody) =>
+    api.post<TaskPolicyResult>(paths.adminGoldbachCataloguePolicy(taskId), body),
 };
+
+/** The first text block of an MCP tool reply, parsed as JSON when possible.
+ *  Throws on JSON-RPC errors and on tool results flagged `isError`. */
+export function mcpToolResult<T = unknown>(response: McpCallResponse): T | string | null {
+  if (response.error) throw new Error(response.error.message || 'MCP 调用失败');
+  const text = response.result?.content?.find((block) => block.type === 'text')?.text;
+  if (response.result?.isError) throw new Error(text || 'MCP 工具返回错误');
+  if (text === undefined) return (response.result?.structuredContent as T | undefined) ?? null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return text;
+  }
+}
