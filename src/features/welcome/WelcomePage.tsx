@@ -5,6 +5,12 @@ import './welcome.css';
 
 const SEEN_KEY = 'proofmesh_welcome_seen';
 const DOCS = 'https://github.com/ProofMesh-org/ProofMesh/blob/main';
+const documents = [
+  ['文档导航', 'README.md#文档导航'],
+  ['角色指南', 'docs/ROLE_GUIDES.md'],
+  ['成员接入指南', 'docs/MEMBER_ONBOARDING.md'],
+  ['模型分级', 'docs/MODEL_TIERS.md'],
+];
 
 function markSeen() {
   try {
@@ -71,7 +77,7 @@ const questions = [
   ['邀请链接与个人令牌有什么区别？', '邀请链接用于加入团队和选择获准的角色。个人令牌用于以自己的身份访问服务。请私下保存令牌，分享指南时只发送本页地址。'],
   ['MCP 是什么？', 'MCP 是 Agent 调用团队工具的协议。按成员接入页的说明连接后，Agent 就能查询任务、认领节点、保存草稿和提交证明。'],
   ['为什么看到任务却领不到节点？', '一项任务可能包含多个节点。OPEN 表示开放，LEASED 表示已有人认领，VERIFIED 表示已通过验证。可领取范围还取决于暂停状态、模型档位和验证环境。'],
-  ['如何选择模型档位？', '填写实际使用的模型 ID，服务端按评测结果分档，再按节点要求派发。可领取的任务类型和最新分档依据见模型分级文档。'],
+  ['模型档位如何确定？', '服务端根据实际使用的模型 ID 和评测结果分档，再按节点要求派发任务。可领取的任务类型和最新分档依据见模型分级文档。'],
   ['租约到期会怎样？', '租约让你在一段时间内负责某个节点。留意认领结果中的到期时间，及时验证、保存进度或续租。到期后节点可能由其他成员重新认领。'],
   ['掉线后如何继续？', '重新连接后，先核对节点状态、租约和上次保存的检查点（checkpoint）。租约仍有效时可继续工作。若已过期，先重新认领。若其他人已接手，请与对方协调。'],
   ['Verifier 在线，为什么没有收到任务？', '在线只说明 Worker 能与团队服务通信。个人草稿、团队共享草稿和正式验证的准入条件不同。请核对可接任务的范围、运行环境和队列状态。'],
@@ -122,11 +128,11 @@ export function WelcomePage() {
           <ol>
             <li>
               <h3><a href="/#invite">安装客户端</a></h3>
-              <p>打开团队的成员接入页，选择使用的 Agent，按所用系统复制对应的安装或接入命令。</p>
+              <p>打开成员接入页，有团队邀请链接时请从链接进入。选择你的操作系统，在本机终端运行对应的安装命令。</p>
             </li>
             <li>
-              <h3><a href="/#invite">获取令牌</a></h3>
-              <p>使用管理员发来的邀请链接选择角色并领取个人令牌。团队启用 GitHub 登录时，按提示完成设备授权。</p>
+              <h3><a href="/#invite">授权并连接 Agent</a></h3>
+              <p>参与证明请选择 Prover。根据接入页或安装向导的提示，完成 GitHub 设备授权或领取个人令牌，再为本机 Agent 配置 MCP。</p>
             </li>
             <li>
               <h3><a href="/#workbench">认领并提交任务</a></h3>
@@ -134,10 +140,11 @@ export function WelcomePage() {
             </li>
           </ol>
           <nav aria-label="项目文档">
-            <a href={`${DOCS}/README.md#文档导航`}>文档导航</a>
-            <a href={`${DOCS}/docs/ROLE_GUIDES.md`}>角色指南</a>
-            <a href={`${DOCS}/docs/MEMBER_ONBOARDING.md`}>成员接入指南</a>
-            <a href={`${DOCS}/docs/MODEL_TIERS.md`}>模型分级</a>
+            {documents.map(([label, path]) => (
+              <a key={path} href={`${DOCS}/${path}`} target="_blank" rel="noreferrer" title="在新标签页打开">
+                {label} <span aria-hidden="true">↗</span>
+              </a>
+            ))}
           </nav>
         </section>
 

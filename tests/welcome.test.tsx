@@ -40,13 +40,37 @@ describe('新手指南', () => {
       expect(screen.getByText(role)).toBeVisible();
     }
     expect(screen.getByRole('link', { name: '开始接入' })).toHaveAttribute('href', '/#invite');
-    expect(screen.getByRole('link', { name: '认领并提交任务' })).toHaveAttribute('href', '/#workbench');
-    expect(within(screen.getByRole('navigation', { name: '项目文档' })).getAllByRole('link')).toHaveLength(4);
+    const steps = within(screen.getByRole('region', { name: '三步加入证明' })).getByRole('list');
+    expect(steps).toHaveTextContent('GitHub 设备授权');
+    expect(steps).toHaveTextContent('领取个人令牌');
+    for (const [name, href] of [['安装客户端', '/#invite'], ['授权并连接 Agent', '/#invite'], ['认领并提交任务', '/#workbench']]) {
+      const link = within(steps).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).not.toHaveAttribute('target');
+    }
     const faq = screen.getByRole('region', { name: '常见问题' });
     expect(faq.querySelectorAll('details').length).toBeGreaterThanOrEqual(8);
     fireEvent.click(within(faq).getByText('租约到期会怎样？'));
     expect(within(faq).getByText(/到期后节点可能/)).toBeVisible();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('主仓文档在新标签页打开，不传递指南地址', () => {
+    visit('/welcome');
+    const docs = within(screen.getByRole('navigation', { name: '项目文档' }));
+    const paths = {
+      文档导航: 'README.md#文档导航',
+      角色指南: 'docs/ROLE_GUIDES.md',
+      成员接入指南: 'docs/MEMBER_ONBOARDING.md',
+      模型分级: 'docs/MODEL_TIERS.md',
+    };
+    expect(docs.getAllByRole('link')).toHaveLength(4);
+    for (const [name, path] of Object.entries(paths)) {
+      const link = docs.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', `https://github.com/ProofMesh-org/ProofMesh/blob/main/${path}`);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noreferrer');
+    }
   });
 
   it('两个指南入口都在新标签页打开，不带走接入页暂存的邀请码或角色', () => {
