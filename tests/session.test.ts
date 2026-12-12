@@ -50,6 +50,9 @@ describe('resolveBootstrap', () => {
       github_bound: false,
       installer_origin: location.origin,
       version: '3.0.0',
+      remote_verifier: false,
+      tokenless_workbench: false,
+      metacognition: false,
     });
     expect(calls.map((call) => call.path)).toEqual(['/api/web/bootstrap', '/api/runtime', '/auth/github/session']);
   });

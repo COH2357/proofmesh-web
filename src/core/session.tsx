@@ -33,14 +33,29 @@ export interface SessionValue {
   token: string;
   /** Signed in through a bound GitHub session or a member token. */
   connected: boolean;
+  /** Alias of `connected`: the caller has a member identity on this Host. */
+  isAuthenticated: boolean;
   /** Bumps on every credential change the user makes. */
   authEpoch: number;
   client: ApiClient;
   /** Caller identity from GET /api/health (only fetched while connected). */
   health: HostHealth | null;
+  /** Roles of the caller (empty while anonymous or before /api/health answers). */
+  roles: string[];
+  memberId: string | null;
+  isAdmin: boolean;
+  /** Planner or admin: may manage tasks, nodes and proposals. */
+  isPlanner: boolean;
+  isVerifier: boolean;
+  /** Connected callers, or anyone when the Host allows a tokenless workbench. */
+  canOpenWorkbench: boolean;
   setToken: (value: string) => void;
   signOutGithub: () => Promise<void>;
+  /** Re-resolves the deployment facts in place (no reset of `bootstrapReady`, #66). */
+  refreshBootstrap: () => Promise<void>;
 }
+
+const VERIFIER_ROLES = ['verifier', 'trusted_verifier', 'draft_verifier'];
 
 const SessionContext = createContext<SessionValue | null>(null);
 
@@ -127,7 +142,28 @@ export async function resolveBootstrap(client: ApiClient): Promise<BootstrapResp
     github_bound: Boolean(session?.bound),
     installer_origin: installerOrigin,
     version: runtime?.version,
+    remote_verifier: runtime?.verifier_mode === 'remote',
+    tokenless_workbench: runtime ? runtime.auth_required === false : false,
+    metacognition: Boolean(runtime?.metacognition),
   };
+}
+
+/** Roles reported by /api/health, tolerating Hosts that only send `role`. */
+export function healthRoles(health: HostHealth | null | undefined): string[] {
+  if (!health) return [];
+  if (Array.isArray(health.roles) && health.roles.length) return health.roles;
+  return health.role ? [health.role] : [];
+}
+
+/** Whether proposal review controls apply (admins, the Host itself, or planners when allowed). */
+export function canApproveProposals(health: HostHealth | null | undefined): boolean {
+  if (!health) return false;
+  const roles = healthRoles(health);
+  return Boolean(
+    roles.includes('admin') ||
+      health.member_id === null ||
+      (roles.includes('planner') && (health.planner_can_approve_replan ?? health.allow_agent_approve_replan ?? false)),
+  );
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -145,18 +181,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /* 401 on a stored token keeps the token so the visitor sees the error. */
   const client = useMemo(() => new ApiClient(() => tokenRef.current), []);
 
+  const applyBootstrap = useCallback((resolved: BootstrapResponse) => {
+    setBootstrap(resolved);
+    /* A GitHub session supersedes any stored member token. */
+    if (resolved.github_username) {
+      writeStoredToken('');
+      tokenRef.current = '';
+      setTokenState('');
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     resolveBootstrap(client)
       .then((resolved) => {
-        if (cancelled) return;
-        setBootstrap(resolved);
-        /* A GitHub session supersedes any stored member token. */
-        if (resolved.github_username) {
-          writeStoredToken('');
-          tokenRef.current = '';
-          setTokenState('');
-        }
+        if (!cancelled) applyBootstrap(resolved);
       })
       .catch(() => {
         /* resolveBootstrap only rejects on programming errors; keep defaults. */
@@ -167,7 +206,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, applyBootstrap]);
+
+  const refreshBootstrap = useCallback(async () => {
+    applyBootstrap(await resolveBootstrap(client));
+  }, [client, applyBootstrap]);
 
   const setToken = useCallback(
     (value: string) => {
@@ -200,20 +243,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     fetcher: () => reads.health(client),
   });
 
-  const value = useMemo<SessionValue>(
-    () => ({
+  const currentHealth = connected ? health : null;
+  const roles = useMemo(() => healthRoles(currentHealth), [currentHealth]);
+
+  const value = useMemo<SessionValue>(() => {
+    const isAdmin = roles.includes('admin');
+    return {
       bootstrap,
       bootstrapReady,
       token,
       connected,
+      isAuthenticated: connected,
       authEpoch,
       client,
-      health: connected ? health : null,
+      health: currentHealth,
+      roles,
+      memberId: currentHealth?.member_id ?? null,
+      isAdmin,
+      isPlanner: isAdmin || roles.includes('planner'),
+      isVerifier: roles.some((role) => VERIFIER_ROLES.includes(role)),
+      canOpenWorkbench: connected || Boolean(bootstrap.tokenless_workbench),
       setToken,
       signOutGithub,
-    }),
-    [bootstrap, bootstrapReady, token, connected, authEpoch, client, health, setToken, signOutGithub],
-  );
+      refreshBootstrap,
+    };
+  }, [bootstrap, bootstrapReady, token, connected, authEpoch, client, currentHealth, roles, setToken, signOutGithub, refreshBootstrap]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

@@ -27,6 +27,20 @@ npm run dev
 
 连接真实 Host：`VITE_API_TARGET=http://127.0.0.1:8765 npm run dev`。
 
+### Mock Host
+
+`mock/server.mjs` 是有状态的内存实现，覆盖 `src/api/endpoints.ts` 的全部端点（文件头注释列出全部环境开关）。
+
+| 凭据 | 身份 |
+| --- | --- |
+| `dev-admin` | ada（admin + planner） |
+| `dev-planner` | lin（planner） |
+| `dev-prover` | bob（prover） |
+| `dev-verifier` | vera（verifier） |
+| Cookie `pm_github_mock=1`（`MOCK_GITHUB_MODE=enabled`） | GitHub 账号 proofsmith，绑定 bob |
+
+开发模式下可用 `?token=dev-admin` 直接注入令牌。示例邀请码 `pmi_mockalpha01`；任务 `L-deep-tree-069` 是深度 ≥ 8 的证明树，用于验证 #69 的缩进处理。
+
 ## 脚本
 
 ```bash
@@ -43,9 +57,10 @@ index.html               入口（主题在 public/bootstrap.js 中于首帧前�
 src/
   App.tsx                路由与页面外壳
   config/site.ts         站点文案、社群 QQ 群号与二维码路径、安装器兜底地址
-  api/                   数据层：ApiClient（Bearer、ETag、超时）、端点（唯一知道 URL 的地方）、类型
-  core/                  会话与 bootstrap 解析、useQuery 轮询、集群快照、主题、格式化
+  api/                   数据层：ApiClient（Bearer、ETag、超时）、端点（唯一知道 URL 的地方，覆盖 Host 全部前端接口）、类型
+  core/                  会话与角色、bootstrap 解析、useQuery 轮询、集群快照、站点公告、Lean 词法、主题、格式化
   components/            页头、复制按钮、在线人数徽章、图标
+  components/ui/         共享组件：Badge、SubTabs、DataTable/Pager、Modal/useConfirm、Toast、LeanCode、SiteNoticeBar
   pages/                 HomePage、MonitorPage、AccountPage
   styles/global.css      牛油果配色（暗色默认，暖米白亮色可切换）
   assets/                官方标志、QQ 群二维码

@@ -12,19 +12,23 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { SITE } from '@/config/site';
+import { useSiteNotices } from '@/core/notices';
 import { SessionProvider, useSession } from '@/core/session';
 import { SiteHeader } from '@/components/SiteHeader';
+import { ConfirmProvider, SiteNoticeBar, ToastProvider } from '@/components/ui';
 import { AccountPage } from '@/pages/AccountPage';
 import { HomePage } from '@/pages/HomePage';
 import { MonitorPage } from '@/pages/MonitorPage';
 
 function Layout() {
+  const notices = useSiteNotices();
   return (
     <div className="shell">
       <a className="skip-link" href="#content">
         跳到正文
       </a>
       <SiteHeader />
+      <SiteNoticeBar notices={notices} />
       <main id="content" tabIndex={-1}>
         <Outlet />
       </main>
@@ -60,17 +64,21 @@ export default function App() {
   return (
     <BrowserRouter>
       <SessionProvider>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Home />} />
-            <Route path="monitor" element={<MonitorPage />} />
-            <Route path="auth/github/account" element={<AccountPage />} />
-            <Route path="account" element={<AccountPage />} />
-            <Route path="live" element={<Navigate to="/monitor" replace />} />
-            <Route path="status" element={<Navigate to="/monitor" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
+        <ToastProvider>
+          <ConfirmProvider>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route index element={<Home />} />
+                <Route path="monitor" element={<MonitorPage />} />
+                <Route path="auth/github/account" element={<AccountPage />} />
+                <Route path="account" element={<AccountPage />} />
+                <Route path="live" element={<Navigate to="/monitor" replace />} />
+                <Route path="status" element={<Navigate to="/monitor" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </ConfirmProvider>
+        </ToastProvider>
       </SessionProvider>
     </BrowserRouter>
   );

@@ -56,4 +56,18 @@ describe('routes', () => {
     renderAt('/auth/github/account');
     expect(await screen.findByRole('heading', { level: 1, name: '个人中心' })).toBeInTheDocument();
   });
+
+  it('shows site notices under the header on every page', async () => {
+    mockHost({
+      'GET /api/web/bootstrap': { status: 401, body: {} },
+      '/api/runtime': { body: { github_login: true } },
+      '/auth/github/session': { body: { login: null, bound: false } },
+      '/api/cluster/live?public=1': { body: sampleSnapshot() },
+      '/api/site-notices': { body: { notices: [{ id: 9, body: '今晚 23:00 维护', level: 'warning', public: true }] } },
+    });
+    renderAt('/monitor');
+    const region = await screen.findByRole('region', { name: '站点公告' });
+    expect(region).toHaveTextContent('今晚 23:00 维护');
+    await screen.findByText('2,251');
+  });
 });

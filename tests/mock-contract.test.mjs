@@ -334,16 +334,18 @@ describe('admin surface', () => {
       expires_hours: 24,
       note: 'test',
     });
-    assert.equal(created.status, 200);
+    // Host: 201 + CreatedInvite (InviteRecord flattened + one-time `code`) + `/join#invite` URL.
+    assert.equal(created.status, 201);
     assert.ok(created.body.code);
-    assert.ok(created.body.url.startsWith('/#invite?code='));
+    assert.ok(created.body.url.startsWith('/join#invite?code='));
     const invites = await get('/api/admin/invites');
-    assert.ok(invites.body.some((invite) => invite.invite_id === created.body.code));
+    assert.ok(invites.body.some((invite) => invite.invite_id === created.body.invite_id));
   });
 
   it('redeems an invite into a token with roles', async () => {
-    const redeemed = await post('/api/invites/redeem', { code: 'inv_alpha01', member_id: 'zoe', roles: ['prover'] }, null);
-    assert.equal(redeemed.status, 200);
+    // Host: the secret invite code (not the invite_id) is redeemed, answering 201.
+    const redeemed = await post('/api/invites/redeem', { code: 'pmi_mockalpha01', member_id: 'zoe', roles: ['prover'] }, null);
+    assert.equal(redeemed.status, 201);
     assert.ok(redeemed.body.token);
     assert.deepEqual(redeemed.body.roles, ['prover']);
   });
@@ -529,7 +531,9 @@ describe('itemized multi-role contract acceptance (#1)', () => {
 
     assert.equal((await post('/api/admin/invites/inv_beta02/revoke', {}, 'dev-admin')).status, 200);
     const invites = (await get('/api/admin/invites', 'dev-admin')).body;
-    assert.equal(invites.find((item) => item.invite_id === 'inv_beta02').remaining, 0);
+    const beta = invites.find((item) => item.invite_id === 'inv_beta02');
+    assert.equal(beta.active, false);
+    assert.ok(beta.revoked_at > 0);
 
     // Optimistic concurrency 409 on stale expected setting
     assert.equal((await post('/api/admin/settings', { key: 'max_concurrency', expected: 999, value: 8 }, 'dev-admin')).status, 409);
@@ -607,5 +611,745 @@ describe('itemized multi-role contract acceptance (#1)', () => {
     assert.equal((await fetch(`${disabledBase}/auth/github/session`)).status, 404);
     assert.equal((await fetch(`${disabledBase}/auth/github/start`, { redirect: 'manual' })).status, 404);
     assert.equal((await fetch(`${disabledBase}/auth/github/callback`, { redirect: 'manual' })).status, 404);
+  });
+});
+
+/* ========================================================================== */
+/*   Stateful mock Host v2 — every group runs against its own fresh server so  */
+/*   write-then-read assertions never depend on the order of other suites.     */
+/* ========================================================================== */
+
+const ROLE_TOKENS = { anon: null, verifier: 'dev-verifier', prover: 'dev-prover', planner: 'dev-planner', admin: 'dev-admin' };
+
+function client(origin) {
+  async function call(method, path, { token = 'dev-admin', body, cookie, raw, contentType = 'application/json' } = {}) {
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (cookie) headers.Cookie = cookie;
+    const init = { method, headers, redirect: 'manual' };
+    if (method === 'POST') {
+      headers['Content-Type'] = contentType;
+      init.body = raw ?? JSON.stringify(body ?? {});
+    }
+    const response = await fetch(origin + path, init);
+    const textBody = await response.text();
+    let parsed = null;
+    try {
+      parsed = textBody ? JSON.parse(textBody) : null;
+    } catch {
+      parsed = textBody;
+    }
+    return { status: response.status, headers: response.headers, body: parsed };
+  }
+  return {
+    call,
+    get: (path, token = 'dev-admin', extra = {}) => call('GET', path, { token, ...extra }),
+    post: (path, body, token = 'dev-admin', extra = {}) => call('POST', path, { token, body, ...extra }),
+  };
+}
+
+async function freshClient(env = {}) {
+  return client(await startMockServer(env));
+}
+
+const rpc = (name, args = {}, id = 1) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+const toolPayload = (reply) => JSON.parse(reply.body.result.content[0].text);
+
+function nodeDepths(nodes) {
+  const byId = new Map(nodes.map((node) => [node.node_id, node]));
+  const depth = (node) => (node.parent_node_id ? 1 + depth(byId.get(node.parent_node_id)) : 0);
+  return new Map(nodes.map((node) => [node.node_id, depth(node)]));
+}
+
+describe('v2 · auth & role matrix', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('answers 401 without a credential and 403 for the wrong role on every route group', async () => {
+    const all200 = { anon: 401, verifier: 200, prover: 200, planner: 200, admin: 200 };
+    const members = { anon: 401, verifier: 403, prover: 200, planner: 200, admin: 200 };
+    const plannerOnly = { anon: 401, verifier: 403, prover: 403, planner: 200, admin: 200 };
+    const adminOnly = { anon: 401, verifier: 403, prover: 403, planner: 403, admin: 200 };
+    const matrix = [
+      ['GET', '/api/notices', null, all200],
+      ['GET', '/api/tasks', null, members],
+      ['GET', `/api/tasks/${'L-deep-tree-069'}`, null, members],
+      ['GET', '/api/tasks/L-task-003/notes', null, members],
+      ['GET', '/api/tasks/L-task-003/explorations?limit=5', null, members],
+      ['GET', '/api/toolkit/search?query=prime', null, members],
+      ['GET', '/api/dispatch/queue', null, members],
+      ['GET', '/api/me/agents', null, members],
+      ['GET', '/api/tasks/L-task-003/merged', null, plannerOnly],
+      ['GET', '/api/admin/goldbach', null, adminOnly],
+      ['GET', '/api/admin/goldbach/L-task-003', null, adminOnly],
+      ['GET', '/api/admin/overview', null, adminOnly],
+      ['GET', '/api/admin/settings', null, adminOnly],
+      ['GET', '/api/admin/invites', null, adminOnly],
+      ['GET', '/api/admin/tokens', null, adminOnly],
+      ['GET', '/api/admin/github', null, adminOnly],
+      ['GET', '/api/admin/verifiers/health-events', null, adminOnly],
+      ['GET', '/api/admin/goldbach/catalogue', null, adminOnly],
+      ['POST', '/api/admin/maintenance', { enabled: false }, adminOnly],
+      ['POST', '/api/admin/reload', {}, adminOnly],
+      ['POST', '/api/tasks', { module_name: 'Conjectures.Matrix.Demo', frozen_statement: 'theorem m : True := trivial' }, { anon: 401, verifier: 403, prover: 403, planner: 201, admin: 201 }],
+      ['POST', '/api/tasks/L-task-002/policy', { priority: 50 }, plannerOnly],
+      ['POST', '/api/tasks/L-task-002/nodes/child-1/guidance', { guidance: 'matrix' }, plannerOnly],
+      ['POST', '/api/tasks/L-task-003/notes', { kind: 'question', content: 'matrix note' }, members],
+    ];
+    for (const [method, path, body, expected] of matrix) {
+      for (const [role, status] of Object.entries(expected)) {
+        const reply = await api.call(method, path, { token: ROLE_TOKENS[role], body });
+        assert.equal(reply.status, status, `${role} ${method} ${path} → ${reply.status} ${JSON.stringify(reply.body)}`);
+        if (status >= 400) assert.equal(typeof reply.body.error, 'string', `${method} ${path} must answer a Host-like {error}`);
+      }
+    }
+  });
+
+  it('rejects unknown/revoked bearer tokens, wrong methods, unknown paths and malformed bodies', async () => {
+    assert.equal((await api.get('/api/tasks', 'not-a-real-token')).status, 401);
+    assert.equal((await api.get('/api/runtime', 'not-a-real-token')).status, 200, 'runtime stays readable for the login screen');
+    const wrongMethod = await api.get('/api/admin/maintenance');
+    assert.equal(wrongMethod.status, 405);
+    assert.ok(wrongMethod.headers.get('allow').includes('POST'));
+    assert.equal((await api.get('/api/definitely-not-here')).status, 404);
+    assert.equal((await api.call('POST', '/api/admin/reload', { raw: '{oops' })).status, 400);
+    assert.equal((await api.call('POST', '/api/admin/reload', { raw: '[1,2]' })).status, 400);
+    assert.equal((await api.call('POST', '/api/admin/reload', { raw: '{}', contentType: 'text/plain' })).status, 415);
+    assert.equal((await api.get('/api/tasks?unknown=1')).status, 400);
+    assert.equal((await api.get('/api/models/tiers?model_id=%20')).status, 400);
+    const classified = await api.get('/api/models/tiers?model_id=Kimi-K3.1-Pro', null);
+    assert.equal(classified.body.classification.tier, 'B');
+    assert.equal(classified.body.classification.model_id, 'kimi-k3.1-pro');
+    assert.equal((await api.get('/api/dispatch/queue?ready_only=maybe')).status, 400);
+  });
+});
+
+describe('v2 · site & agent notices', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('shows anonymous visitors only public human notices and members the member-only ones', async () => {
+    const anon = await api.get('/api/site-notices', null);
+    assert.equal(anon.status, 200);
+    assert.deepEqual(anon.body.notices.map((notice) => notice.id), [2, 1]);
+    assert.equal(anon.body.next_cursor, 2);
+    for (const notice of anon.body.notices) {
+      for (const key of ['id', 'body', 'level', 'action', 'task_id', 'starts_at', 'expires_at', 'deadline', 'audience', 'public', 'created_at']) {
+        assert.ok(key in notice, `site notice missing ${key}`);
+      }
+      assert.ok(['info', 'warning', 'critical'].includes(notice.level));
+    }
+    assert.deepEqual(anon.body.notices.map((notice) => notice.level), ['warning', 'info']);
+    const member = await api.get('/api/site-notices', 'dev-prover');
+    assert.deepEqual(member.body.notices.map((notice) => notice.id), [3, 2, 1]);
+    assert.ok(!member.body.notices.some((notice) => notice.id === 6), 'revoked notices never show');
+    assert.deepEqual((await api.get('/api/site-notices?after_id=1', null)).body.notices.map((notice) => notice.id), [2]);
+    assert.equal((await api.get('/api/site-notices?unread=2', null)).status, 400);
+    assert.equal((await api.get('/api/site-notices?after_id=-1', null)).status, 400);
+    assert.equal((await api.get('/api/site-notices?audience=agent', null)).status, 400);
+
+    const agent = await api.get('/api/notices', 'dev-prover');
+    assert.deepEqual(agent.body.notices.map((notice) => notice.id), [4, 5]);
+    assert.equal(agent.body.schedule.mode, 'focus');
+    assert.equal(agent.body.schedule.task_id, 'L-task-001');
+  });
+
+  it('publishes, deduplicates and revokes notices with write-then-read persistence', async () => {
+    const published = await api.post('/api/admin/notices', { request_key: 'v2-public', body: '公开紧急公告', audience: 'human', level: 'critical', public: true });
+    assert.equal(published.status, 200);
+    assert.equal(published.body.level, 'critical');
+    assert.equal(published.body.publisher, 'ada');
+    assert.ok((await api.get('/api/site-notices', null)).body.notices.some((notice) => notice.id === published.body.id && notice.level === 'critical'));
+
+    const again = await api.post('/api/admin/notices', { request_key: 'v2-public', body: '公开紧急公告', audience: 'human', level: 'critical', public: true });
+    assert.equal(again.body.id, published.body.id, 'request_key makes publishing idempotent');
+
+    const members = await api.post('/api/admin/notices', { request_key: 'v2-member', body: '仅成员可见', audience: 'human' });
+    assert.ok(!(await api.get('/api/site-notices', null)).body.notices.some((notice) => notice.id === members.body.id));
+    assert.ok((await api.get('/api/site-notices', 'dev-prover')).body.notices.some((notice) => notice.id === members.body.id));
+
+    const revoked = await api.post('/api/admin/notices/revoke', { notice_id: published.body.id });
+    assert.deepEqual(revoked.body, { revoked: published.body.id });
+    assert.ok(!(await api.get('/api/site-notices', null)).body.notices.some((notice) => notice.id === published.body.id));
+    assert.ok((await api.get('/api/admin/overview')).body.broadcasts.notices.find((notice) => notice.id === published.body.id).revoked_at > 0);
+
+    const pause = await api.post('/api/admin/notices', { request_key: 'v2-pause', body: '暂停派发', audience: 'agent', action: 'pause', level: 'warning' });
+    const schedule = (await api.get('/api/notices', 'dev-prover')).body.schedule;
+    assert.equal(schedule.mode, 'pause');
+    assert.equal(schedule.generation, 6);
+    assert.equal((await api.post('/api/admin/notices/revoke', { notice_id: pause.body.id })).status, 400, 'a live pause must be lifted by a normal generation');
+    await api.post('/api/admin/notices', { request_key: 'v2-normal', body: '恢复派发', audience: 'agent', action: 'normal' });
+    assert.equal((await api.get('/api/notices', 'dev-prover')).body.schedule.mode, 'normal');
+    assert.equal((await api.post('/api/admin/notices/revoke', { notice_id: 9999 })).status, 404);
+  });
+
+  it('validates notice bodies like PublishNoticePayload', async () => {
+    const bad = [
+      { body: 'missing key' },
+      { request_key: 'k1', body: '   ' },
+      { request_key: 'k2', body: 'x', audience: 'agent', public: true },
+      { request_key: 'k3', body: 'x', level: 'severe' },
+      { request_key: 'k4', body: 'x', audience: 'human', action: 'pause' },
+      { request_key: 'k5', body: 'x', audience: 'agent', action: 'focus' },
+      { request_key: 'k6', body: 'x', extra: true },
+    ];
+    for (const body of bad) assert.equal((await api.post('/api/admin/notices', body)).status, 400, JSON.stringify(body));
+    assert.equal((await api.post('/api/admin/notices/revoke', { notice_id: 'one' })).status, 400);
+    assert.equal((await api.post('/api/admin/notices', { request_key: 'p', body: 'x' }, 'dev-planner')).status, 403);
+  });
+});
+
+describe('v2 · maintenance mode', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('toggles maintenance and reflects it in live, runtime and the admin overview', async () => {
+    assert.equal((await api.get('/api/cluster/live', null)).body.maintenance, false);
+    const on = await api.post('/api/admin/maintenance', { enabled: true });
+    assert.equal(on.status, 200);
+    assert.equal(on.body.enabled, true);
+    assert.ok(on.body.updated_at > 0);
+    const live = (await api.get('/api/cluster/live', null)).body;
+    assert.equal(live.maintenance, true);
+    assert.ok(live.alerts.some((alert) => alert.code === 'MAINTENANCE'));
+    assert.equal((await api.get('/api/runtime', null)).body.maintenance, true);
+    assert.equal((await api.get('/api/admin/overview')).body.maintenance.enabled, true);
+
+    assert.equal((await api.post('/api/admin/maintenance', { enabled: 'yes' })).status, 400);
+    assert.equal((await api.post('/api/admin/maintenance', { enabled: true, message: 'x' })).status, 400);
+    assert.equal((await api.post('/api/admin/maintenance', {})).status, 400);
+
+    await api.post('/api/admin/maintenance', { enabled: false });
+    assert.equal((await api.get('/api/cluster/live', null)).body.maintenance, false);
+    assert.equal((await api.get('/api/runtime', null)).body.maintenance, false);
+  });
+
+  it('can start in maintenance via MOCK_MAINTENANCE=1', async (t) => {
+    const other = client(await startMockServer({ MOCK_MAINTENANCE: '1' }, (stop) => t.after(stop)));
+    assert.equal((await other.get('/api/cluster/live', null)).body.maintenance, true);
+  });
+});
+
+describe('v2 · invites, redeemed tokens and token trust', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('creates an invite, redeems it into a working token and revokes both', async () => {
+    const created = await api.post('/api/admin/invites', { role: 'prover', max_uses: 2, expires_hours: 1, note: 'wave 2' });
+    assert.equal(created.status, 201);
+    for (const key of ['invite_id', 'code', 'code_hint', 'role', 'roles', 'max_uses', 'uses_count', 'expires_at', 'created_by', 'created_at', 'revoked_at', 'note', 'active', 'url']) {
+      assert.ok(key in created.body, `created invite missing ${key}`);
+    }
+    assert.ok(created.body.url.startsWith(`/join#invite?code=${created.body.code}`));
+    const listed = (await api.get('/api/admin/invites')).body.find((invite) => invite.invite_id === created.body.invite_id);
+    assert.equal(listed.uses_count, 0);
+    assert.equal(listed.active, true);
+    assert.equal('code' in listed, false, 'the list never re-exposes the secret code');
+
+    const redeemed = await api.post('/api/invites/redeem', { code: created.body.code, member_id: 'wendy' }, null);
+    assert.equal(redeemed.status, 201);
+    for (const key of ['ok', 'token', 'token_id', 'token_hint', 'member_id', 'role', 'roles', 'invite_id', 'trusted_verifier', 'notice']) {
+      assert.ok(key in redeemed.body, `redeem response missing ${key}`);
+    }
+    assert.equal(redeemed.body.invite_id, created.body.invite_id);
+    const health = await api.get('/api/health', redeemed.body.token);
+    assert.equal(health.status, 200, 'a redeemed token authenticates');
+    assert.equal(health.body.member_id, 'wendy');
+    assert.deepEqual(health.body.roles, ['prover']);
+
+    const tokens = (await api.get('/api/admin/tokens')).body;
+    const minted = tokens.find((token) => token.token_id === redeemed.body.token_id);
+    assert.equal(minted.invite_id, created.body.invite_id, 'PR #78: token records carry invite_id');
+    assert.equal(minted.source, 'dynamic');
+    for (const token of tokens) assert.ok('invite_id' in token, 'every token record has invite_id (string|null)');
+    const statics = tokens.filter((token) => token.source === 'static');
+    assert.ok(statics.length >= 4 && statics.every((token) => token.token_id === null && token.invite_id === null));
+    assert.equal((await api.get('/api/admin/invites')).body.find((invite) => invite.invite_id === created.body.invite_id).uses_count, 1);
+
+    const revokedInvite = await api.post(`/api/admin/invites/${created.body.invite_id}/revoke`, {});
+    assert.equal(revokedInvite.body.active, false);
+    assert.ok(revokedInvite.body.revoked_at > 0);
+    assert.equal((await api.post('/api/invites/redeem', { code: created.body.code, member_id: 'wendy2' }, null)).status, 403);
+
+    const revokedToken = await api.post(`/api/admin/tokens/${redeemed.body.token_id}/revoke`, {});
+    assert.equal(revokedToken.body.active, false);
+    assert.ok(revokedToken.body.revoked_at > 0);
+    assert.equal((await api.get('/api/health', redeemed.body.token)).status, 401, 'revoked tokens stop authenticating');
+    assert.equal((await api.post('/api/admin/tokens/tok_nope/revoke', {})).status, 404);
+    assert.equal((await api.post('/api/admin/invites/inv_nope/revoke', {})).status, 404);
+  });
+
+  it('persists trust changes and validates trust, invite and redeem bodies', async () => {
+    const trusted = await api.post('/api/admin/tokens/tok_dyn2/trust', { trusted: true });
+    assert.ok(trusted.body.roles.includes('trusted_verifier'));
+    assert.ok((await api.get('/api/admin/tokens')).body.find((token) => token.token_id === 'tok_dyn2').roles.includes('trusted_verifier'));
+    const untrusted = await api.post('/api/admin/tokens/tok_dyn2/trust', { trusted: false });
+    assert.ok(!untrusted.body.roles.includes('trusted_verifier'));
+    assert.equal((await api.post('/api/admin/tokens/tok_dyn1/trust', { trusted: true })).status, 400, 'only verifier tokens can be trusted');
+    assert.equal((await api.post('/api/admin/tokens/tok_dyn3/trust', { trusted: true })).status, 400, 'revoked token');
+    assert.equal((await api.post('/api/admin/tokens/tok_dyn2/trust', { trusted: 'yes' })).status, 400);
+    assert.equal((await api.post('/api/admin/tokens/tok_dyn2/trust', { trusted: true, note: 1 })).status, 400);
+    assert.equal((await api.post('/api/admin/tokens/tok_nope/trust', { trusted: true })).status, 404);
+
+    for (const body of [{ role: 'admin' }, { role: 'prover', roles: ['prover', 'planner'] }, { max_uses: 0 }, { expires_hours: 1000 }, { note: 'x'.repeat(241) }, { bogus: 1 }]) {
+      assert.equal((await api.post('/api/admin/invites', body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await api.post('/api/invites/redeem', { code: 'pmi_mockalpha01', member_id: 'bob' }, null)).status, 409, 'reserved member');
+    assert.equal((await api.post('/api/invites/redeem', { code: 'pmi_mockalpha01', member_id: 'Bad Name' }, null)).status, 400);
+    assert.equal((await api.post('/api/invites/redeem', { code: 'pmi_unknown', member_id: 'zed' }, null)).status, 403);
+    assert.equal((await api.post('/api/invites/redeem', { code: 'pmi_mockalpha01', member_id: 'zed', roles: ['planner'] }, null)).status, 403);
+    assert.equal((await api.post('/api/invites/redeem', { code: 'pmi_mockgamma03', member_id: 'zed' }, null)).status, 403, 'used-up invite');
+    assert.equal((await api.post('/api/invites/redeem', { code: '', member_id: 'zed' }, null)).status, 400);
+  });
+});
+
+describe('v2 · workbench writes', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('creates tasks (201) visible in the list and overview, with Host validation', async () => {
+    const created = await api.post('/api/tasks', { task_id: 'L-new-task-1', module_name: 'Conjectures.New.Demo', frozen_statement: 'theorem demo : True := trivial', priority: 40, tags: ['demo'] }, 'dev-planner');
+    assert.equal(created.status, 201);
+    assert.equal(created.body.task_id, 'L-new-task-1');
+    assert.equal(created.body.owner_planner, 'lin');
+    assert.equal(created.body.nodes.length, 1);
+    assert.equal(created.body.nodes[0].status, 'OPEN');
+    assert.ok((await api.get('/api/tasks')).body.some((task) => task.task_id === 'L-new-task-1' && task.priority === 40));
+    assert.equal((await api.get('/api/tasks/L-new-task-1')).body.frozen_statement, 'theorem demo : True := trivial');
+
+    const decomposed = await api.post('/api/tasks', { module_name: 'Conjectures.New.Split', frozen_statement: 'theorem s : True := trivial', child_specs: [{ node_id: 'split-a', statement: 'lemma a : True := trivial' }], glue_proof: 'exact a' });
+    assert.equal(decomposed.status, 201);
+    assert.ok(decomposed.body.task_id.startsWith('task_'));
+    assert.deepEqual(decomposed.body.nodes.map((node) => node.status).sort(), ['DECOMPOSED', 'OPEN']);
+
+    assert.equal((await api.post('/api/tasks', { task_id: 'L-new-task-1', module_name: 'A.B', frozen_statement: 'x' })).status, 409);
+    for (const body of [
+      { module_name: 'A.B', statement: 'x' },
+      { module_name: 'A.B' },
+      { module_name: 'bad name', frozen_statement: 'x' },
+      { module_name: 'A.B', frozen_statement: 'x', priority: 0 },
+      { module_name: 'A.B', frozen_statement: 'x', priority: null },
+      { module_name: 'A.B', frozen_statement: 'x', tags: 'demo' },
+      { module_name: 'A.B', frozen_statement: 'x', dispatch_enabled: 'yes' },
+      { module_name: 'A.B', frozen_statement: 'x', shared_child_ids: ['child-1'] },
+    ]) {
+      assert.equal((await api.post('/api/tasks', body)).status, 400, JSON.stringify(body));
+    }
+  });
+
+  it('honours the planner_can_create_tasks operator setting (CAS by version)', async () => {
+    const settings = (await api.get('/api/admin/settings')).body;
+    assert.deepEqual(settings.planner_can_create_tasks, { value: true, startup: true, overridden: false, version: 0 });
+    const off = await api.post('/api/admin/settings', { key: 'planner_can_create_tasks', expected: 0, value: false });
+    assert.deepEqual(off.body, { value: false, startup: true, overridden: true, version: 1 });
+    assert.equal((await api.post('/api/tasks', { module_name: 'A.B', frozen_statement: 'x' }, 'dev-planner')).status, 403);
+    assert.equal((await api.post('/api/tasks', { module_name: 'A.B', frozen_statement: 'x' }, 'dev-admin')).status, 201);
+    assert.equal((await api.post('/api/admin/settings', { key: 'planner_can_create_tasks', expected: 0, value: true })).status, 409);
+    assert.equal((await api.post('/api/admin/settings', { key: 'planner_can_create_tasks', expected: 1, value: 'no' })).status, 400);
+    assert.equal((await api.post('/api/admin/settings', { key: 'planner_can_create_tasks', value: true })).status, 400);
+    const restored = await api.post('/api/admin/settings', { key: 'planner_can_create_tasks', expected: 1, value: null });
+    assert.deepEqual(restored.body, { value: true, startup: true, overridden: false, version: 2 });
+    assert.equal((await api.post('/api/admin/settings', { key: 'max_concurrency', expected: 4, value: 99 })).status, 400, 'integer range');
+    assert.equal((await api.post('/api/admin/settings', { key: 'backend', expected: 'mock', value: 'gpu' })).status, 400, 'choice set');
+    assert.equal((await api.post('/api/admin/settings', { key: 'nope', value: 1 })).status, 404);
+  });
+
+  it('persists notes and validates them', async () => {
+    const posted = await api.post('/api/tasks/L-task-003/notes', { kind: 'question', content: 'v2 note', node_id: 'child-2' }, 'dev-prover');
+    assert.equal(posted.status, 200);
+    assert.ok(posted.body.note_id);
+    const notes = (await api.get('/api/tasks/L-task-003/notes', 'dev-prover')).body;
+    assert.equal(notes[0].note_id, posted.body.note_id);
+    assert.equal(notes[0].author_member, 'bob');
+    assert.ok((await api.get('/api/tasks/L-task-003')).body.recent_notes.some((note) => note.content === 'v2 note'));
+    assert.equal((await api.post('/api/tasks/L-task-003/notes', { kind: 'question', content: ' ' }, 'dev-prover')).status, 400);
+    assert.equal((await api.post('/api/tasks/L-task-003/notes', { kind: 'rant', content: 'x' }, 'dev-prover')).status, 400);
+    assert.equal((await api.post('/api/tasks/L-task-003/notes', { content: 'x', node_id: 'nope' }, 'dev-prover')).status, 400);
+    assert.equal((await api.post('/api/tasks/L-nope/notes', { content: 'x' }, 'dev-prover')).status, 404);
+    assert.equal((await api.get('/api/tasks/L-nope')).status, 404);
+  });
+
+  it('persists node guidance, routing, release, replan, dispatch and counterexample reviews', async () => {
+    const task = 'L-deep-tree-069';
+    const node = async (id) => (await api.get(`/api/tasks/${task}`)).body.nodes.find((item) => item.node_id === id);
+
+    const guidance = await api.post(`/api/tasks/${task}/nodes/deep-6/guidance`, { guidance: '保持 hWindow' }, 'dev-planner');
+    assert.deepEqual(guidance.body, { node_id: 'deep-6', planner_guidance: '保持 hWindow' });
+    assert.equal((await node('deep-6')).planner_guidance, '保持 hWindow');
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-6/guidance`, { guidance: 7 })).status, 400);
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-6/guidance`, { guidance: 'x', extra: 1 })).status, 400);
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/nope/guidance`, { guidance: 'x' })).status, 404);
+
+    const routing = await api.post(`/api/tasks/${task}/nodes/deep-6-side/routing`, { difficulty: 'normal', min_tier: 'A', preferred_tier: 'S' });
+    assert.deepEqual(routing.body, { node_id: 'deep-6-side', difficulty: 'normal', min_tier: 'A', preferred_tier: 'S' });
+    await api.post(`/api/tasks/${task}/nodes/deep-6-side/routing`, { min_tier: '' });
+    const routed = await node('deep-6-side');
+    assert.equal(routed.min_tier, null);
+    assert.equal(routed.preferred_tier, 'S');
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-6-side/routing`, { difficulty: 'extreme' })).status, 400);
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-6-side/routing`, { min_tier: 'Z' })).status, 400);
+
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-8/release`, {})).status, 400, 'node is not leased');
+    const released = await api.post(`/api/tasks/${task}/nodes/deep-8-alt/release`, { reason: 'stuck' });
+    assert.deepEqual(released.body, { node_id: 'deep-8-alt', status: 'OPEN', released: true, reason: 'stuck' });
+    assert.equal((await node('deep-8-alt')).claimed_by, null);
+
+    const before = await node('deep-4-side');
+    const replanned = await api.post(`/api/tasks/${task}/nodes/deep-4-side/replan`, { new_statement: 'lemma deep_4_side_v2 : True := trivial' });
+    assert.equal(replanned.body.version, before.version + 1);
+    assert.equal((await node('deep-4-side')).statement, 'lemma deep_4_side_v2 : True := trivial');
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-4-side/replan`, {})).status, 400);
+
+    const paused = await api.post('/mcp', rpc('set_node_dispatch', { task_id: task, node_ids: ['deep-6-side'], paused: true, reason: '等待复核', category: 'MANUAL' }), 'dev-planner');
+    assert.deepEqual(toolPayload(paused), { node_ids: ['deep-6-side'], paused: true, force_released: false, released_node_ids: [] });
+    assert.equal((await node('deep-6-side')).dispatch_paused, true);
+    assert.equal((await node('deep-6-side')).pause_reason, '等待复核');
+    await api.post('/mcp', rpc('set_node_dispatch', { task_id: task, node_ids: ['deep-6-side'], paused: false }), 'dev-planner');
+    assert.equal((await node('deep-6-side')).dispatch_paused, false);
+
+    const reviewed = await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'dismiss', review_note: 'n=38 = 7+31' });
+    assert.equal(reviewed.body.disposition, 'DISMISSED');
+    assert.equal((await node('deep-2-side')).count_counterexamples[0].disposition, 'DISMISSED');
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'confirm', review_note: 'again' })).status, 400);
+    assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'maybe', review_note: 'x' })).status, 400);
+  });
+
+  it('approves proposals into new children and validates policy updates', async () => {
+    const task = 'L-deep-tree-069';
+    assert.equal((await api.post(`/api/tasks/${task}/proposals/prop_deep_1/review`, { decision: 'maybe' })).status, 400);
+    assert.equal((await api.post(`/api/tasks/${task}/proposals/nope/review`, { decision: 'approve' })).status, 404);
+    const approved = await api.post(`/api/tasks/${task}/proposals/prop_deep_1/review`, { decision: 'approve', review_note: 'ok' });
+    assert.equal(approved.body.status, 'APPROVED');
+    assert.deepEqual(approved.body.children, ['deep-2-side-a', 'deep-2-side-b']);
+    const overview = (await api.get(`/api/tasks/${task}`)).body;
+    assert.equal(overview.pending_proposals.length, 0);
+    assert.equal(overview.nodes.find((node) => node.node_id === 'deep-2-side').status, 'DECOMPOSED');
+    assert.ok(overview.nodes.some((node) => node.node_id === 'deep-2-side-b' && node.parent_node_id === 'deep-2-side'));
+
+    assert.equal((await api.post('/api/tasks/L-task-002/policy', { bogus: 1 }, 'dev-planner')).status, 400);
+    assert.equal((await api.post('/api/tasks/L-task-002/policy', { priority: 500 }, 'dev-planner')).status, 400);
+    assert.equal((await api.post('/api/tasks/L-task-002/policy', { tags: ['x'], expected_tags: ['stale'] }, 'dev-planner')).status, 409);
+    const tagged = await api.post('/api/tasks/L-task-002/policy', { tags: ['mathlib', 'v2'], expected_tags: ['mathlib'], co_planners: ['ada'] }, 'dev-planner');
+    assert.deepEqual(tagged.body.tags, ['mathlib', 'v2']);
+    assert.deepEqual(Object.keys(tagged.body).sort(), ['backend', 'catalogue_paused', 'co_planners', 'dispatch_enabled', 'module_name', 'owner_planner', 'priority', 'status', 'tags', 'task_id']);
+    assert.equal((await api.post('/api/tasks/L-task-002/policy', { catalogue_paused: true }, 'dev-planner')).status, 403, 'catalogue policy is admin-only');
+    assert.equal((await api.post('/api/tasks/L-task-002/policy', { catalogue_paused: true }, 'dev-admin')).body.catalogue_paused, true);
+    assert.equal((await api.get('/api/tasks/L-task-002')).body.catalogue_paused, true);
+    assert.deepEqual((await api.get('/api/tasks/L-task-002')).body.tags, ['mathlib', 'v2'], 'the pause tag never leaks into tags');
+  });
+});
+
+describe('v2 · deep proof tree fixture (upstream #69)', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('seeds a task whose tree is ≥ 6 deep with long statements and every node status', async () => {
+    const overview = (await api.get('/api/tasks/L-deep-tree-069')).body;
+    const depths = nodeDepths(overview.nodes);
+    assert.ok(Math.max(...depths.values()) >= 6, `max depth ${Math.max(...depths.values())}`);
+    assert.equal(depths.get('deep-8'), 8);
+    const statuses = new Set(overview.nodes.map((node) => node.status));
+    for (const status of ['OPEN', 'LEASED', 'VERIFIED', 'DECOMPOSED', 'NEEDS_REPLAN', 'FAILED', 'PRUNED']) assert.ok(statuses.has(status), `missing ${status}`);
+    assert.ok(overview.nodes.every((node) => node.statement.length > 200 && node.statement.includes('\n')), 'long multi-line Lean statements');
+    assert.ok(overview.nodes.some((node) => node.planner_guidance));
+    assert.ok(overview.nodes.some((node) => node.dispatch_paused && node.pause_reason && node.pause_category));
+    assert.ok(overview.nodes.some((node) => node.min_tier === 'S' && node.preferred_tier === 'A'));
+    const leased = overview.nodes.find((node) => node.status === 'LEASED');
+    assert.ok(leased.claimed_by && leased.lease_expires_at);
+    assert.ok(overview.nodes.filter((node) => node.status !== 'LEASED').every((node) => node.claimed_by === null), 'claimed_by only on LEASED nodes');
+    const ids = new Set(overview.nodes.map((node) => node.node_id));
+    assert.ok(overview.nodes.every((node) => !node.parent_node_id || ids.has(node.parent_node_id)));
+    assert.ok(overview.pending_proposals.length > 0 && ids.has(overview.pending_proposals[0].target_node_id));
+    for (const key of ['frozen_statement', 'co_planners', 'catalogue_paused', 'paused_count', 'imports', 'merged_source', 'merge_error']) assert.ok(key in overview, `overview missing ${key}`);
+    assert.equal('merged_source' in (await api.get('/api/tasks/L-deep-tree-069', 'dev-prover')).body, false, 'merged_source is planner-only');
+    const row = (await api.get('/api/tasks')).body[0];
+    assert.equal(row.task_id, 'L-deep-tree-069');
+    assert.equal(row.counts.FAILED, 1);
+  });
+});
+
+describe('v2 · toolkit search', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('validates parameters like the Rust route', async () => {
+    for (const query of ['', '?query=', '?query=a&limit=0', '?query=a&limit=51', '?query=a&limit=abc', '?query=a&offset=-1', '?query=a&only_importable=maybe', '?query=a&mystery=1', '?query=a&query=b', '?query=a&kind=lemma', '?query=a&task_id=']) {
+      const reply = await api.get(`/api/toolkit/search${query}`);
+      assert.equal(reply.status, 400, `${query} → ${reply.status}`);
+      assert.ok(reply.body.error);
+    }
+    assert.equal((await api.get('/api/toolkit/search?query=a&task_id=L-nope')).status, 404);
+  });
+
+  it('returns ranked, annotated, paginated entries', async () => {
+    const reply = await api.get('/api/toolkit/search?query=prime');
+    assert.equal(reply.status, 200);
+    for (const key of ['available', 'schema_version', 'revision', 'source_repo', 'lean_toolchain', 'mathlib_rev', 'task_id', 'catalog_policy', 'entries', 'next_offset']) assert.ok(key in reply.body, `missing ${key}`);
+    assert.equal(reply.body.available, true);
+    assert.equal(reply.body.task_id, null);
+    assert.ok(reply.body.entries.length > 0 && reply.body.entries.every((entry) => entry.id && entry.kind && entry.summary));
+
+    const scoped = await api.get('/api/toolkit/search?query=goldbach&task_id=L-task-001&only_importable=1');
+    assert.equal(scoped.body.task_id, 'L-task-001');
+    assert.ok(scoped.body.entries.length > 0);
+    assert.ok(scoped.body.entries.every((entry) => entry.import && entry.importable_in_task === true));
+    assert.equal(scoped.body.entries.find((entry) => entry.id === 'goldbach-scaffold').reuse_mode, 'direct_import');
+    const outOfScope = await api.get('/api/toolkit/search?query=goldbach&task_id=L-task-002&only_importable=true');
+    assert.ok(!outOfScope.body.entries.some((entry) => entry.id === 'goldbach-scaffold'), 'ProofMesh.Goldbach is not in L-task-002 allowed imports');
+
+    const barriers = await api.get('/api/toolkit/search?query=goldbach&kind=barrier');
+    assert.ok(barriers.body.entries.length > 0 && barriers.body.entries.every((entry) => entry.kind === 'barrier' && entry.reuse_mode === 'barrier_warning'));
+
+    const first = await api.get('/api/toolkit/search?query=a&limit=2');
+    assert.equal(first.body.entries.length, 2);
+    assert.equal(first.body.next_offset, 2);
+    const second = await api.get(`/api/toolkit/search?query=a&limit=2&offset=${first.body.next_offset}`);
+    assert.notEqual(second.body.entries[0].id, first.body.entries[0].id);
+  });
+
+  it('answers {available:false} when no catalog is configured', async (t) => {
+    const other = client(await startMockServer({ MOCK_TOOLKIT: '0' }, (stop) => t.after(stop)));
+    const reply = await other.get('/api/toolkit/search?query=prime');
+    assert.deepEqual(reply.body, { available: false, task_id: null, entries: [], next_offset: null, hint: 'No toolkit catalog is configured on this Host.' });
+  });
+});
+
+describe('v2 · Goldbach gateway & catalogue', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('serves the plan and gap views with Rust-route validation', async () => {
+    assert.equal((await api.get('/api/admin/goldbach', 'dev-planner')).status, 403, 'Rust gateway_plan is admin-only');
+    assert.equal((await api.get('/api/admin/goldbach/L-task-002', 'dev-planner')).status, 403, 'Rust gateway_gap is admin-only');
+    assert.equal((await api.get('/api/admin/goldbach/GB-001', 'dev-planner')).status, 400, 'gap id is validated before auth');
+    const plan = await api.get('/api/admin/goldbach');
+    assert.deepEqual(Object.keys(plan.body).sort(), ['account', 'candidates', 'mode', 'submit_format']);
+    assert.ok(plan.body.candidates.includes('L-task-002'));
+    assert.ok(!plan.body.candidates.includes('L-task-008'), 'catalogue-paused gaps are not candidates');
+
+    for (const gap of ['GB-001', 'L-Task-001', 'L--x', 'L-', 'L-a_b']) {
+      const reply = await api.get(`/api/admin/goldbach/${gap}`, null);
+      assert.equal(reply.status, 400, `${gap} (validated before auth)`);
+      assert.equal(reply.body.error, 'invalid gap id');
+    }
+    for (const query of ['?submit_format=pdf', '?foo=1', '?submit_format=source&submit_format=kproof', '?submit_format=source&x=1']) {
+      const reply = await api.get(`/api/admin/goldbach/L-task-002${query}`);
+      assert.equal(reply.status, 400, query);
+      assert.equal(reply.body.error, 'invalid Goldbach submission format query');
+    }
+    assert.equal((await api.get('/api/admin/goldbach/L-nope')).status, 404);
+
+    const merged = await api.get('/api/admin/goldbach/L-task-010?submit_format=kproof');
+    for (const key of ['account', 'mode', 'submit_format', 'task_id', 'backend', 'frozen_statement', 'shared_prelude', 'module_name', 'merge_version', 'status', 'dispatch_enabled', 'root', 'progress', 'certificate_ready', 'source', 'catalogue_paused', 'imports']) assert.ok(key in merged.body, `gap view missing ${key}`);
+    assert.equal(merged.body.submit_format, 'kproof');
+    assert.equal(merged.body.certificate_ready, true);
+    assert.ok(merged.body.source.includes('theorem'));
+    const active = await api.get('/api/admin/goldbach/L-task-002');
+    assert.equal(active.body.submit_format, 'source');
+    assert.equal(active.body.source, null);
+    assert.equal(active.body.root, 'root');
+  });
+
+  it('keeps the catalogue admin-only and persists catalogue creates and pauses', async () => {
+    assert.equal((await api.get('/api/admin/goldbach/catalogue', 'dev-planner')).status, 403);
+    const catalogue = (await api.get('/api/admin/goldbach/catalogue')).body;
+    assert.deepEqual(catalogue['L-task-008'], { root: 'root', dispatch_enabled: true, priority: 27, catalogue_paused: true, tags: ['mathlib'] });
+    assert.ok(Object.keys(catalogue).every((taskId) => /^L-[a-z0-9]+(-[a-z0-9]+)*$/.test(taskId)));
+
+    const created = await api.post('/api/admin/goldbach/catalogue', { task_id: 'L-gap-new', module_name: 'Goldbach.Gap.New', frozen_statement: 'theorem gap_new : True := trivial' });
+    assert.equal(created.status, 201);
+    assert.ok('L-gap-new' in (await api.get('/api/admin/goldbach/catalogue')).body);
+    assert.equal((await api.post('/api/admin/goldbach/catalogue', { task_id: 'task-x', module_name: 'A.B', frozen_statement: 'x' })).status, 400);
+    assert.equal((await api.post('/api/admin/goldbach/catalogue', { module_name: 'A.B', frozen_statement: 'x' }, 'dev-planner')).status, 403);
+
+    const paused = await api.post('/api/admin/goldbach/catalogue/L-task-002', { catalogue_paused: true, priority: 77 });
+    assert.equal(paused.status, 200);
+    assert.equal(paused.body.catalogue_paused, true);
+    assert.equal(paused.body.priority, 77);
+    assert.equal((await api.get('/api/admin/goldbach/L-task-002')).body.catalogue_paused, true);
+    assert.ok(!(await api.get('/api/admin/goldbach')).body.candidates.includes('L-task-002'));
+    assert.equal((await api.get('/api/tasks/L-task-002')).body.catalogue_paused, true);
+
+    assert.equal((await api.post('/api/admin/goldbach/catalogue/GB-1', { catalogue_paused: true })).status, 404);
+    assert.equal((await api.post('/api/admin/goldbach/catalogue/L-missing', { catalogue_paused: true })).status, 404);
+    assert.equal((await api.post('/api/admin/goldbach/catalogue/L-task-002', { priority: 1 })).status, 400);
+    assert.equal((await api.post('/api/admin/goldbach/catalogue/L-task-002', { catalogue_paused: false, priority: 'high' })).status, 400);
+    assert.equal((await api.post('/api/admin/goldbach/catalogue/L-task-002', { catalogue_paused: false }, 'dev-planner')).status, 403);
+  });
+});
+
+describe('v2 · verifier health events & cooldown', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('lists health events with the `after` cursor and appends cooldown events', async () => {
+    const listed = (await api.get('/api/admin/verifiers/health-events')).body.events;
+    assert.deepEqual(listed.map((event) => event.id), [1, 2, 3]);
+    for (const event of listed) for (const key of ['id', 'worker_id', 'at', 'event']) assert.ok(key in event);
+    assert.deepEqual((await api.get('/api/admin/verifiers/health-events?after=2')).body.events.map((event) => event.id), [3]);
+    for (const query of ['?after=-1', '?after=x', '?after=1&after=2']) assert.equal((await api.get(`/api/admin/verifiers/health-events${query}`)).status, 400, query);
+
+    const cooled = await api.post('/api/admin/verifiers/cooldown', { worker_id: 'worker-03', duration_seconds: 300, reason: 'flaky', scope: 'member' });
+    assert.equal(cooled.body.id, 4);
+    assert.equal(cooled.body.event, 'WORKER_MANUAL_COOLDOWN');
+    assert.equal(cooled.body.scope, 'member');
+    assert.deepEqual((await api.get('/api/admin/verifiers/health-events?after=3')).body.events.map((event) => event.id), [4]);
+    assert.equal((await api.get('/api/admin/overview')).body.live.workers.find((worker) => worker.worker_id === 'worker-03').health_status, 'COOLDOWN');
+
+    for (const body of [{ worker_id: 'worker-03', duration_seconds: 1 }, { worker_id: 'worker-03', duration_seconds: 1, reason: 'x', extra: 1 }, { worker_id: 'worker-03', duration_seconds: 1, reason: 'x', scope: 'cluster' }, { worker_id: 'worker-03', duration_seconds: -5, reason: 'x' }]) {
+      assert.equal((await api.post('/api/admin/verifiers/cooldown', body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await api.post('/api/admin/verifiers/cooldown', { worker_id: 'worker-99', duration_seconds: 1, reason: 'x' })).status, 404);
+    assert.equal((await api.post('/api/admin/verifiers/cooldown', { worker_id: 'worker-03', duration_seconds: 1, reason: 'x' }, 'dev-prover')).status, 403);
+  });
+});
+
+describe('v2 · prover agents', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('serves the snapshot and activity views', async () => {
+    const plain = (await api.get('/api/me/agents', 'dev-prover')).body;
+    for (const key of ['desired_count', 'max_instances', 'lease_limit', 'active_leases', 'agents', 'online_count', 'solved_hour']) assert.ok(key in plain, `missing ${key}`);
+    assert.equal(plain.desired_count, 2);
+    assert.equal(plain.agents.length, 3);
+    assert.equal(plain.online_count, null);
+    assert.ok(plain.agents.every((agent) => agent.access_id === null && agent.solved_hour === null));
+    for (const flag of ['1', 'true', 'yes']) {
+      const activity = (await api.get(`/api/me/agents?activity=${flag}`, 'dev-prover')).body;
+      assert.equal(activity.online_count, 2);
+      assert.equal(activity.solved_hour, 3);
+      assert.equal(activity.agents.find((agent) => agent.slot === 1).status, 'working');
+      assert.equal(typeof activity.agents.find((agent) => agent.slot === 2).access_id, 'string');
+    }
+    assert.equal((await api.get('/api/me/agents?activity=0', 'dev-prover')).body.online_count, null);
+    assert.deepEqual((await api.get('/api/me/agents', 'dev-planner')).body.agents, []);
+  });
+
+  it('persists count/stop and revokes sessions by access_id', async () => {
+    const grown = (await api.post('/api/me/agents', { count: 4 }, 'dev-prover')).body;
+    assert.equal(grown.desired_count, 4);
+    assert.equal(grown.agents.length, 4);
+    assert.equal(grown.agents[3].status, 'offline');
+    const stopped = (await api.post('/api/me/agents', { stop: [4] }, 'dev-prover')).body;
+    assert.equal(stopped.agents.find((agent) => agent.slot === 4).enabled, false);
+    assert.equal((await api.get('/api/me/agents', 'dev-prover')).body.desired_count, 3);
+    for (const body of [{}, { count: 1, stop: [1] }, { count: 9 }, { count: 1.5 }, { stop: [] }, { stop: [7] }, { stop: [5] }, { count: 1, extra: true }]) {
+      assert.equal((await api.post('/api/me/agents', body, 'dev-prover')).status, 400, JSON.stringify(body));
+    }
+
+    const activity = (await api.get('/api/me/agents?activity=1', 'dev-prover')).body;
+    const slot2 = activity.agents.find((agent) => agent.slot === 2);
+    const revoked = await api.post('/api/me/agents/revoke', { agent_id: slot2.agent_id, access_id: slot2.access_id }, 'dev-prover');
+    assert.equal(revoked.status, 200);
+    const after = revoked.body.agents.find((agent) => agent.slot === 2);
+    assert.equal(after.status, 'offline');
+    assert.equal(after.access_id, null);
+    assert.equal((await api.get('/api/me/agents?activity=1', 'dev-prover')).body.online_count, 1);
+    assert.equal((await api.post('/api/me/agents/revoke', { agent_id: slot2.agent_id, access_id: slot2.access_id }, 'dev-prover')).status, 409);
+    assert.equal((await api.post('/api/me/agents/revoke', { agent_id: 'bob:nope', access_id: 'x' }, 'dev-prover')).status, 404);
+    assert.equal((await api.post('/api/me/agents/revoke', { agent_id: slot2.agent_id }, 'dev-prover')).status, 400);
+    assert.equal((await api.post('/api/me/agents/revoke', { agent_id: slot2.agent_id, access_id: 'x' }, 'dev-verifier')).status, 403);
+  });
+});
+
+describe('v2 · GitHub account bodies', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('answers every account body and keeps the binding stateful', async () => {
+    const summary = (await api.post('/auth/github/account', {}, null)).body;
+    assert.equal(summary.member_id, 'bob');
+    assert.equal(summary.credits.main_site.points, 1280);
+    assert.equal(typeof summary.credits.main_site.source, 'string');
+    assert.equal(typeof summary.credits.internal.score, 'number');
+    assert.equal(typeof summary.credits.internal.share_pct, 'number');
+
+    assert.equal((await api.post('/auth/github/account', { token: 'dev-planner' }, null)).body.pending, 'lin');
+    assert.equal((await api.post('/auth/github/account', { token: 'pm_unknown' }, null)).status, 403);
+
+    const devices = (await api.post('/auth/github/account', { revoke_device: 2 }, null)).body.devices;
+    assert.deepEqual(devices.map((device) => device.id), [1]);
+    assert.equal((await api.post('/auth/github/account', { revoke_device: 99 }, null)).status, 404);
+
+    const joined = (await api.post('/auth/github/account', { code: 'pmi_mockalpha01', member_id: 'bobby', roles: ['prover'] }, null)).body;
+    assert.equal(joined.member_id, 'bobby');
+    assert.deepEqual(joined.roles, ['prover']);
+    assert.equal(joined.pending, null);
+    assert.equal((await api.get('/api/health', null, { cookie: 'pm_github_mock=1' })).body.member_id, 'bobby', 'the cookie session follows the new binding');
+    assert.equal((await api.post('/auth/github/account', { code: 'pmi_bad', member_id: 'bobby2' }, null)).status, 403);
+    assert.equal((await api.post('/auth/github/account', { surprise: 1 }, null)).status, 400);
+    assert.equal((await api.get('/auth/github/account', null)).body.member_id, 'bobby');
+  });
+
+  it('omits credits for an older Host (MOCK_ACCOUNT_CREDITS=0)', async (t) => {
+    const other = client(await startMockServer({ MOCK_ACCOUNT_CREDITS: '0' }, (stop) => t.after(stop)));
+    assert.equal('credits' in (await other.post('/auth/github/account', {}, null)).body, false);
+  });
+});
+
+describe('v2 · MCP JSON-RPC', () => {
+  let api;
+  before(async () => {
+    api = await freshClient();
+  });
+
+  it('returns proper JSON-RPC errors', async () => {
+    const parse = await api.call('POST', '/mcp', { raw: '{bad' });
+    assert.equal(parse.status, 400);
+    assert.equal(parse.body.error.code, -32700);
+    assert.equal((await api.post('/mcp', { id: 1, method: 'tools/call' })).body.error.code, -32600);
+    assert.equal((await api.post('/mcp', { jsonrpc: '2.0', id: 2, method: 'nope' })).body.error.code, -32601);
+    assert.equal((await api.post('/mcp', rpc('no_such_tool'))).body.error.code, -32602);
+    assert.equal((await api.post('/mcp', { jsonrpc: '2.0', id: 3, method: 'tools/call', params: {} })).body.error.code, -32602);
+    assert.equal((await api.post('/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+    assert.equal((await api.call('POST', '/mcp', { raw: '{}', contentType: 'text/plain' })).status, 415);
+    assert.equal((await api.post('/mcp', rpc('verify_draft'), null)).status, 401);
+  });
+
+  it('lists role-scoped tools and runs merged-proof / dispatch / verify tools', async () => {
+    const proverTools = (await api.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'dev-prover')).body.result.tools.map((tool) => tool.name);
+    const plannerTools = (await api.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'dev-planner')).body.result.tools.map((tool) => tool.name);
+    assert.ok(proverTools.includes('verify_draft') && !proverTools.includes('set_node_dispatch'));
+    assert.ok(plannerTools.includes('set_node_dispatch') && plannerTools.includes('get_merged_proof'));
+
+    assert.equal((await api.post('/mcp', rpc('get_merged_proof', { task_id: 'L-task-004' }), 'dev-prover')).body.error.code, -32003);
+    const merged = toolPayload(await api.post('/mcp', rpc('get_merged_proof', { task_id: 'L-task-004' }), 'dev-planner'));
+    assert.ok(merged.merged_source.includes('lemma'));
+    const missing = await api.post('/mcp', rpc('get_merged_proof', { task_id: 'L-nope' }), 'dev-planner');
+    assert.equal(missing.body.result.isError, true);
+
+    const noReason = await api.post('/mcp', rpc('set_node_dispatch', { task_id: 'L-task-004', node_ids: ['child-1'], paused: true }), 'dev-admin');
+    assert.equal(noReason.body.result.isError, true);
+    assert.equal((await api.post('/mcp', rpc('set_node_dispatch', { task_id: 'L-task-001', node_ids: ['child-1'], paused: true, reason: 'x' }), 'dev-planner')).body.error.code, -32003, 'lin does not manage ada-owned L-task-001');
+
+    const failing = toolPayload(await api.post('/mcp', rpc('verify_draft', { task_id: 'L-task-004', node_id: 'child-1', proof: 'theorem x : True := by\n  sorry' }), 'dev-prover'));
+    assert.equal(failing.ok, false);
+    assert.equal(failing.diagnostics[0].line, 2);
+    const runs = (await api.get('/api/tasks/L-task-004/verifications')).body;
+    assert.equal(runs[0].node_id, 'child-1');
+    assert.equal(runs[0].ok, false);
   });
 });
