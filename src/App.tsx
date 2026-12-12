@@ -1,172 +1,176 @@
-/* Console shell: masthead, destination nav, site notices and the routed views.
+/* Routes.
  *
- * Route ownership keeps the Engine's hash scheme (see core/router.ts), so existing
- * invite links and bookmarks keep working:
- *   /            console (#live | #workbench/<task> | #invite | #admin)
- *   /join, /join/form  legacy entry points → /#invite (the code lives in the fragment)
- *   /account     GitHub member center (its own full-page layout)
+ *   /                       landing page (lightweight eager entry)
+ *   /monitor                cluster monitor (?tab=overview|tasks|models|leaderboard)
+ *   /workbench              proof workbench directory
+ *   /workbench/:taskId      proof workbench task detail
+ *   /join, /join/form       onboarding wizard, verifier enrollment & invite redeem
+ *   /auth/github/account    account page (GitHub OAuth landing, `#welcome`)
+ *   /account                same page under a short alias
+ *   /admin                  admin console (?tab=overview|access|config|verifiers|github|goldbach)
+ *
+ * Legacy path & hash bookmarks (/live, /status, /tasks, /#live…, /#workbench…,
+ * /#invite…, /#admin) redirect seamlessly to their canonical routes.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { SessionProvider, useApi, useSession } from '@/core/session';
-import { useConsoleRoute, type ConsoleRoute, type Destination } from '@/core/router';
-import { StatusMessage, UIProvider } from '@/core/ui';
-import { POLL_INTERVAL_MS } from '@/api/config';
-import { useQuery } from '@/core/hooks';
-import { reads } from '@/api/endpoints';
-import type { SiteNoticesResponse } from '@/api/types';
-import { Masthead } from '@/components/Masthead';
-import { SupportFooter } from '@/components/SupportFooter';
-import { AdminIcon, InviteIcon, LiveIcon, WorkbenchIcon } from '@/components/icons';
-import { LiveView } from '@/features/live/LiveView';
-import { WorkbenchView } from '@/features/workbench/WorkbenchView';
-import { AdminView } from '@/features/admin/AdminView';
-import { JoinView } from '@/features/join/JoinView';
-import { AccountPage } from '@/features/account/AccountPage';
+import { Suspense, lazy, useEffect } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
+import { SITE } from '@/config/site';
+import { useSiteNotices } from '@/core/notices';
+import { SessionProvider, useSession } from '@/core/session';
+import { CopyButton } from '@/components/CopyButton';
+import { SiteHeader } from '@/components/SiteHeader';
+import { ConfirmProvider, SiteNoticeBar, ToastProvider } from '@/components/ui';
+import { HomePage } from '@/pages/HomePage';
 
-const NAV: Array<{ id: Destination; label: string; Icon: typeof LiveIcon }> = [
-  { id: 'live', label: '集群概览', Icon: LiveIcon },
-  { id: 'workbench', label: '任务工作台', Icon: WorkbenchIcon },
-  { id: 'invite', label: '成员接入', Icon: InviteIcon },
-  { id: 'admin', label: '管理员', Icon: AdminIcon },
-];
+const MonitorPage = lazy(() =>
+  import('@/pages/MonitorPage').then((module) => ({ default: module.MonitorPage })),
+);
+const WorkbenchPage = lazy(() =>
+  import('@/pages/WorkbenchPage').then((module) => ({ default: module.WorkbenchPage })),
+);
+const JoinPage = lazy(() =>
+  import('@/pages/JoinPage').then((module) => ({ default: module.JoinPage })),
+);
+const AccountPage = lazy(() =>
+  import('@/pages/AccountPage').then((module) => ({ default: module.AccountPage })),
+);
+const AdminPage = lazy(() =>
+  import('@/pages/AdminPage').then((module) => ({ default: module.AdminPage })),
+);
 
-function DestinationNav({ route }: { route: ConsoleRoute }) {
+function PageFallback() {
   return (
-    <nav className="destinations" aria-label="主导航">
-      {NAV.map(({ id, label, Icon }) => (
-        <a key={id} href={`#${id}`} aria-current={route.tab === id ? 'page' : undefined}>
-          <Icon aria-hidden="true" />
-          {label}
+    <div className="page-loading" role="status" aria-busy="true">
+      <div className="card skeleton-card" />
+      <span className="sr-only">正在加载页面…</span>
+    </div>
+  );
+}
+
+function Layout() {
+  const notices = useSiteNotices();
+  return (
+    <div className="shell">
+      <a className="skip-link" href="#content">
+        跳到正文
+      </a>
+      <SiteHeader />
+      <SiteNoticeBar notices={notices} />
+      <main id="content" tabIndex={-1}>
+        <Suspense fallback={<PageFallback />}>
+          <Outlet />
+        </Suspense>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
+
+function SiteFooter() {
+  const { bootstrap } = useSession();
+  return (
+    <footer className="site-footer">
+      <span>ProofMesh{bootstrap.version ? ` · Host v${bootstrap.version}` : ''}</span>
+      <div className="footer-links">
+        <span>QQ 交流群 {SITE.community.qqGroup}</span>
+        <CopyButton text={SITE.community.qqGroup} label="群号" />
+        <a aria-describedby="site-feedback-note" href={SITE.feedbackUrl} target="_blank" rel="noreferrer">
+          问题反馈
         </a>
-      ))}
-    </nav>
-  );
-}
-
-function SiteNotices() {
-  const api = useApi();
-  const { connected } = useSession();
-  const { data } = useQuery<SiteNoticesResponse>({
-    // The notice feed is identity-dependent (Host notice_page: public_only =
-    // !authenticated, member-scoped), so keep the auth/anon key: an identity
-    // flip must revalidate with the new scope instead of retaining the
-    // previous scope's announcements (#66 review).
-    key: `site-notices:${connected ? 'auth' : 'anon'}`,
-    interval: POLL_INTERVAL_MS,
-    fetcher: () => reads.siteNotices(api),
-  });
-  const notices = data?.notices ?? [];
-  if (!notices.length) return <section id="site-notices" hidden aria-label="站点公告" />;
-  return (
-    <section id="site-notices" aria-label="站点公告">
-      {notices.map((notice, index) => (
-        <p
-          key={notice.id ?? index}
-          className={notice.level && notice.level !== 'info' ? notice.level : undefined}
-        >
-          {notice.body}
-        </p>
-      ))}
-    </section>
-  );
-}
-
-function UpdateBanner({ version }: { version?: string | null }) {
-  const seen = useRef('');
-  const [message, setMessage] = useState('');
-  const [dismissed, setDismissed] = useState(false);
-
-  useEffect(() => {
-    if (!version) return;
-    if (seen.current && seen.current !== version) {
-      setMessage(`Host 已更新至 v${version}，刷新页面即可使用新版本。`);
-      setDismissed(false);
-    }
-    seen.current = version;
-  }, [version]);
-
-  if (!message || dismissed) return <section id="update-banner" role="status" hidden />;
-  return (
-    <section id="update-banner" role="status">
-      <span id="update-message">{message}</span>
-      <button type="button" id="reload-page" onClick={() => location.reload()}>
-        立即刷新
-      </button>
-      <button type="button" onClick={() => setDismissed(true)}>
-        稍后
-      </button>
-    </section>
-  );
-}
-
-function ConsoleApp() {
-  const route = useConsoleRoute();
-  const { bootstrap, bootstrapReady, authEpoch, health } = useSession();
-
-  useEffect(() => {
-    const titles: Record<Destination, string> = {
-      live: route.sub === 'tiers' ? '模型分级指南 · ProofMesh' : '集群概览 · ProofMesh',
-      workbench: '任务工作台 · ProofMesh',
-      invite: '成员接入 · ProofMesh',
-      admin: '管理员控制台 · ProofMesh',
-    };
-    document.title = titles[route.tab];
-  }, [route.tab, route.sub]);
-
-  return (
-    <main>
-      <UpdateBanner version={health?.version} />
-      {/* Hold the token form until the bootstrap says GitHub login is off;
-          otherwise it flashes for signed-in visitors before switching to the
-          GitHub account (#66). */}
-      <Masthead
-        hostVersion={health?.version}
-        showAuthForm={bootstrapReady && !bootstrap.github_enabled && route.tab !== 'admin'}
-      />
-      <SiteNotices />
-      <DestinationNav route={route} />
-      <StatusMessage />
-      {/* authEpoch bumps on every credential change the user makes (token set /
-          clear); remounting then resets each view's local state, matching the
-          Engine's "swap in empty templates, then update()" behaviour. The
-          identity revealed by the initial bootstrap must NOT remount the
-          console (#66): views revalidate their data in place instead. */}
-      <div key={authEpoch} id="console-view">
-        {route.tab === 'live' ? <LiveView sub={route.sub} /> : null}
-        {route.tab === 'workbench' ? <WorkbenchView taskId={route.sub} /> : null}
-        {route.tab === 'invite' ? <JoinView query={route.inviteQuery} /> : null}
-        {route.tab === 'admin' ? <AdminView /> : null}
+        <a href={SITE.repository} target="_blank" rel="noreferrer">
+          GitHub
+        </a>
       </div>
-    </main>
+      <span id="site-feedback-note">GitHub 反馈公开可见，请先移除令牌、邀请码和私有材料。</span>
+    </footer>
   );
 }
 
-/** /join and /join/form are legacy entry points: the invite code lives in the fragment. */
-function JoinRedirect() {
-  useEffect(() => {
-    const hash = location.hash || '#invite';
-    location.replace(`/${hash.startsWith('#') ? hash : `#${hash}`}`);
-  }, []);
+/** Resolves legacy hash console bookmarks (`/#live…`, `/#workbench…`, `/#invite…`, `/#admin`)
+ *  to their canonical path routes while preserving invite query parameters. */
+export function resolveLegacyHash(hash: string, search: string): string | null {
+  if (!hash) return null;
+  if (/^#live(\/|$|\?)/.test(hash)) return '/monitor';
+
+  const wbMatch = /^#workbench(?:\/([^?]*))?(?:\?.*)?$/.exec(hash);
+  if (wbMatch) {
+    const rawTask = wbMatch[1]?.replace(/\/+$/, '') ?? '';
+    if (!rawTask) return '/workbench';
+    let decoded = rawTask;
+    try {
+      decoded = decodeURIComponent(rawTask);
+    } catch {
+      /* keep raw segment if percent-encoding is malformed */
+    }
+    return `/workbench/${encodeURIComponent(decoded)}`;
+  }
+
+  if (/^#invite(\/|$|\?)/.test(hash)) {
+    return `/join${search}${hash}`;
+  }
+
+  const adminMatch = /^#admin(?:\/[^?]*)?(\?.*)?$/.exec(hash);
+  if (adminMatch) {
+    return `/admin${adminMatch[1] ?? ''}`;
+  }
+
   return null;
+}
+
+/** `/` entry: redirects legacy hash bookmarks or renders the minimalist HomePage. */
+function Home() {
+  const { hash, search } = useLocation();
+  const navigate = useNavigate();
+  const legacyTarget = resolveLegacyHash(hash, search);
+  useEffect(() => {
+    if (legacyTarget) navigate(legacyTarget, { replace: true });
+  }, [legacyTarget, navigate]);
+  return legacyTarget ? null : <HomePage />;
+}
+
+function TaskAliasRedirect() {
+  const { taskId } = useParams<{ taskId?: string }>();
+  if (!taskId) return <Navigate to="/workbench" replace />;
+  return <Navigate to={`/workbench/${encodeURIComponent(taskId)}`} replace />;
 }
 
 export default function App() {
   return (
-    <UIProvider>
-      <BrowserRouter>
-        <SessionProvider>
-          <Routes>
-            <Route path="/auth/github/account" element={<AccountPage />} />
-            <Route path="/account" element={<AccountPage />} />
-            <Route path="/join" element={<JoinRedirect />} />
-            <Route path="/join/form" element={<JoinRedirect />} />
-            <Route path="*" element={<ConsoleApp />} />
-          </Routes>
-        </SessionProvider>
-        <SupportFooter />
-      </BrowserRouter>
-    </UIProvider>
+    <BrowserRouter>
+      <SessionProvider>
+        <ToastProvider>
+          <ConfirmProvider>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route index element={<Home />} />
+                <Route path="monitor" element={<MonitorPage />} />
+                <Route path="workbench" element={<WorkbenchPage />} />
+                <Route path="workbench/:taskId" element={<WorkbenchPage />} />
+                <Route path="tasks" element={<Navigate to="/workbench" replace />} />
+                <Route path="tasks/:taskId" element={<TaskAliasRedirect />} />
+                <Route path="join" element={<JoinPage />} />
+                <Route path="join/form" element={<JoinPage />} />
+                <Route path="auth/github/account" element={<AccountPage />} />
+                <Route path="account" element={<AccountPage />} />
+                <Route path="admin" element={<AdminPage />} />
+                <Route path="live" element={<Navigate to="/monitor" replace />} />
+                <Route path="status" element={<Navigate to="/monitor" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </ConfirmProvider>
+        </ToastProvider>
+      </SessionProvider>
+    </BrowserRouter>
   );
 }
