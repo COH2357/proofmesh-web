@@ -6,6 +6,10 @@
  */
 
 import { useEffect } from 'react';
+import { reads } from '@/api/endpoints';
+import { useQuery } from '@/core/hooks';
+import { useSession } from '@/core/session';
+import { installerChannel } from '@/features/join/install';
 import { CommunityHelpSection } from '@/features/join/CommunityHelpSection';
 import { InviteRedeemSection } from '@/features/join/InviteRedeemSection';
 import { QuickStartSection } from '@/features/join/QuickStartSection';
@@ -13,6 +17,14 @@ import { VerifierEnrollSection } from '@/features/join/VerifierEnrollSection';
 import '@/styles/monitor-join.css';
 
 export function JoinPage() {
+  const { client, bootstrap, bootstrapReady } = useSession();
+  const channel = installerChannel(bootstrap.installer_origin);
+  const bundle = useQuery({
+    key: bootstrapReady && !channel.external ? 'join-client-bundle' : null,
+    fetcher: (signal) => reads.clientBundle(client, signal),
+  });
+  const v3 = channel.external || bundle.data?.client_version?.startsWith('3.') === true;
+
   useEffect(() => {
     document.title = '接入指南 · ProofMesh';
   }, []);
@@ -34,8 +46,8 @@ export function JoinPage() {
         </nav>
       </div>
 
-      <QuickStartSection />
-      <VerifierEnrollSection />
+      <QuickStartSection channel={channel} bundleQuery={bundle} v3={v3} />
+      <VerifierEnrollSection origin={channel.scripts} v3={v3} />
       <InviteRedeemSection />
       <CommunityHelpSection />
     </div>

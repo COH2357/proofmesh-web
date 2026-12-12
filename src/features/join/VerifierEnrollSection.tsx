@@ -1,33 +1,27 @@
-/* Section 2 — Pure Verifier node onboarding.
- *
- * Aligned with proofmesh-client#27, proofmesh-daemon#8, and proofmesh-web#76:
- * pure Verifier nodes enroll via `proofmesh-client worker enroll`, write a 0600
- * `deploy/verifier/.env`, and launch via Docker Compose —
- * never instructing pure Verifier operators to run the legacy `install.sh` script.
- */
+/* v3 bundles include the verifier wizard. Older clients enroll separately. */
 
 import { useId } from 'react';
 import { CopyButton } from '@/components/CopyButton';
 import { Badge } from '@/components/ui';
-import { SITE } from '@/config/site';
-import { useSession } from '@/core/session';
 import {
   VERIFIER_CHMOD_COMMAND,
   VERIFIER_COMPOSE_COMMAND,
   VERIFIER_ENV_PATH,
-  safeInstallerOrigin,
   verifierEnrollCommand,
   verifierEnvTemplate,
 } from './install';
 
-export function VerifierEnrollSection() {
-  const { bootstrap } = useSession();
+export function VerifierEnrollSection({ origin, v3 }: { origin: string; v3: boolean }) {
   const baseId = useId();
 
-  const origin =
-    safeInstallerOrigin(bootstrap.installer_origin) ??
-    safeInstallerOrigin(SITE.fallbackInstallerOrigin) ??
-    SITE.fallbackInstallerOrigin;
+  if (v3) {
+    return (
+      <section id="verifier" className="card join-section" aria-labelledby={`${baseId}-title`}>
+        <h2 id={`${baseId}-title`}>Verifier 节点接入</h2>
+        <p>在上方一键接入向导中选择 Verifier，按提示使用 Docker 或已有 Lean 环境。只提供验证算力时无需配置 MCP。</p>
+      </section>
+    );
+  }
 
   const enrollCmd = verifierEnrollCommand(origin);
   const envContent = verifierEnvTemplate(origin);

@@ -511,6 +511,43 @@ describe('account page', () => {
     expect(document.body.textContent).not.toContain(secretLegacyToken);
   });
 
+  it('joins without an invite, maps Researcher to Prover and appends Planner only with an advanced code', async () => {
+    const requests: unknown[] = [];
+    mockHost({
+      ...signedInBootstrap,
+      '/api/github/join': { body: { open_registration: true } },
+      'POST /api/github/join': (init) => {
+        requests.push(JSON.parse(String(init?.body)));
+        return { body: { ok: true } };
+      },
+      'POST /auth/github/account': () => ({
+        body: sampleAccount({
+          member_id: requests.length ? 'octocat' : null,
+          roles: requests.length ? ['prover', 'draft_verifier'] : [],
+        }),
+      }),
+      '/api/me/agents?activity=1': { body: sampleAgents() },
+    });
+    renderAt('/account');
+    expect(await screen.findByLabelText('邀请码（非高级链接可留空）')).not.toBeRequired();
+    fireEvent.click(screen.getByLabelText(/researcher（探索者/));
+    fireEvent.click(screen.getByLabelText('verifier（验证者）'));
+    fireEvent.click(screen.getByRole('button', { name: '加入团队' }));
+    await screen.findByRole('heading', { name: '追加身份' });
+    expect(requests).toEqual([{ code: '', member_id: 'octocat', roles: ['prover', 'verifier'] }]);
+    expect(screen.getByLabelText('期望成员 ID')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('prover（证明者）')).toBeDisabled();
+    expect(screen.getByLabelText('verifier（验证者）')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('planner（规划者）'));
+    const code = screen.getByLabelText('邀请码');
+    expect(code).toBeRequired();
+    fireEvent.change(code, { target: { value: 'advanced-example' } });
+    fireEvent.click(screen.getByRole('button', { name: '追加身份' }));
+    await waitFor(() => expect(requests[1]).toEqual({
+      code: 'advanced-example', member_id: 'octocat', roles: ['planner'],
+    }));
+  });
+
   it('lets an unbound GitHub user join with an invite code, member_id, and selected roles', async () => {
     let bound = false;
     let bootstrapCalls = 0;

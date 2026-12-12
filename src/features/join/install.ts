@@ -4,6 +4,8 @@
  * origin embedded in a copyable shell command is validated by `safeInstallerOrigin`.
  */
 
+import { SITE } from '@/config/site';
+import { apiBase } from '@/api/config';
 import { paths } from '@/api/endpoints';
 import type { ClientBundleManifest } from '@/api/types';
 
@@ -34,6 +36,18 @@ export function safeInstallerOrigin(value: string | null | undefined): string | 
   } catch {
     return null;
   }
+}
+
+const STAGING = 'https://proofmesh.dwknowledge.cloud';
+const DEV_CHANNEL = 'https://raw.githubusercontent.com/ProofMesh-org/ProofMesh/v3-dev-dist';
+const RELEASE_CHANNEL = 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist';
+
+export function installerChannel(advertised: string | null) {
+  const host = safeInstallerOrigin(apiBase() || location.origin);
+  const origin = safeInstallerOrigin(advertised) ?? host ?? SITE.fallbackInstallerOrigin;
+  if (host === STAGING || origin === STAGING) return { scripts: DEV_CHANNEL, dev: true, external: true };
+  // Production continues serving the same-origin installer until it advertises v3-dist.
+  return { scripts: origin, dev: false, external: origin === RELEASE_CHANNEL };
 }
 
 export function installCommand(platform: Platform, origin: string): string {

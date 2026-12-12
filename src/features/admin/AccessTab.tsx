@@ -12,6 +12,7 @@ import type { CreateInviteResult, InviteRecord, TokenRecord } from '@/api/types'
 import { CopyButton } from '@/components/CopyButton';
 import { Badge, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { useQuery } from '@/core/hooks';
+import { useJoinPolicy } from '@/features/join/useJoinPolicy';
 import { useSession } from '@/core/session';
 import { formatTimestamp, hasVerifierRole } from './utils';
 
@@ -50,8 +51,11 @@ export function AccessTab() {
   const [inviteFilter, setInviteFilter] = useState('');
 
   /* Invite creation form state. */
-  const [inviteRole, setInviteRole] = useState('prover');
-  const [maxUses, setMaxUses] = useState('20');
+  const policy = useJoinPolicy();
+  const [selectedRole, setInviteRole] = useState('prover');
+  const inviteRole = policy.open ? 'planner' : selectedRole;
+  const [uses, setMaxUses] = useState<string | null>(null);
+  const maxUses = uses ?? (inviteRole === 'planner' ? '1' : '20');
   const [expiresHours, setExpiresHours] = useState('48');
   const [note, setNote] = useState('');
   const [createError, setCreateError] = useState('');
@@ -102,7 +106,7 @@ export function AccessTab() {
 
   const handleCreateInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (createBusy) return;
+    if (createBusy || !policy.ready) return;
     setCreateError('');
     if (new TextEncoder().encode(note.trim()).length > 240) {
       setCreateError('备注不能超过 240 个 UTF-8 字节。');
@@ -415,18 +419,27 @@ export function AccessTab() {
           <span className="card-meta">免重启生效</span>
         </div>
 
+        {policy.open && (
+          <div className="cluster">
+            普通成员使用 GitHub 直接加入，只有 Planner 需要高级邀请。
+            <CopyButton text={`${window.location.origin}/join#invite`} label="普通链接" />
+          </div>
+        )}
         <form className="stack" onSubmit={(event) => void handleCreateInvite(event)}>
           <div className="field">
             <span className="field-label">邀请范围</span>
             <div className="admin-role-group" role="group" aria-label="邀请码角色">
-              {INVITE_ROLE_CHOICES.map((choice) => (
+              {INVITE_ROLE_CHOICES.filter((choice) => !policy.open || choice.id === 'planner').map((choice) => (
                 <label key={choice.id} className="checkbox-row">
                   <input
                     type="radio"
                     name="invite-role"
                     value={choice.id}
                     checked={inviteRole === choice.id}
-                    onChange={() => setInviteRole(choice.id)}
+                    onChange={() => {
+                      setInviteRole(choice.id);
+                      setMaxUses(null);
+                    }}
                   />
                   <span>
                     {choice.label}
@@ -436,7 +449,7 @@ export function AccessTab() {
               ))}
             </div>
             <span className="field-hint">
-              每个邀请码只选一种范围。需要建题和拆题时选 Planner。两种邀请均可在加入时勾选 Verifier 参与草稿验证。
+              {policy.open ? '高级链接默认仅可使用一次。' : '每个邀请码只选一种范围。需要建题和拆题时选 Planner。两种邀请均可在加入时勾选 Verifier 参与草稿验证。'}
             </span>
           </div>
 
@@ -487,7 +500,7 @@ export function AccessTab() {
           ) : null}
 
           <div className="cluster">
-            <button type="submit" className="button button-primary button-small" disabled={createBusy}>
+            <button type="submit" className="button button-primary button-small" disabled={createBusy || !policy.ready}>
               {createBusy ? '生成中…' : '生成邀请码'}
             </button>
           </div>

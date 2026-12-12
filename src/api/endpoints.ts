@@ -121,6 +121,7 @@ export const paths = {
 
   /* GitHub OAuth & account */
   githubSession: () => '/auth/github/session',
+  githubJoin: () => '/api/github/join',
   githubStart: () => '/auth/github/start',
   githubAccount: () => '/auth/github/account',
   githubLogout: () => '/auth/github/logout',
@@ -184,6 +185,8 @@ export const reads = {
   bootstrap: (api: Reader) => api.get<Partial<BootstrapResponse>>(paths.bootstrap()),
   runtime: (api: Reader) => api.get<HostRuntime>(paths.runtime()),
   health: (api: Reader) => api.get<HostHealth>(paths.health()),
+  joinPolicy: (api: Reader, signal?: Signal) =>
+    api.get<{ open_registration: boolean }>(paths.githubJoin(), { signal }),
   githubSession: (api: Reader) => api.get<GithubSession>(paths.githubSession()),
 
   /* public & observability */
@@ -248,6 +251,8 @@ export const commands = {
   githubAccountCommand: (api: Writer, body: GithubAccountCommand) =>
     api.post<GithubAccount>(paths.githubAccount(), body),
   bindLegacyToken: (api: Writer, token: string) => commands.githubAccountCommand(api, { token }),
+  joinGithub: (api: Writer, body: { code: string; member_id: string; roles: string[] }) =>
+    api.post<unknown>(paths.githubJoin(), body),
   joinWithInvite: (api: Writer, body: { code: string; member_id: string; roles: string[] }) =>
     commands.githubAccountCommand(api, body),
   revokeDevice: (api: Writer, deviceId: string | number) =>

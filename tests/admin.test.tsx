@@ -464,6 +464,7 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
     const scopes = within(screen.getByRole('group', { name: '邀请码角色' }));
     expect(scopes.getAllByRole('radio')).toHaveLength(2);
     fireEvent.click(scopes.getByRole('radio', { name: /Planner/ }));
+    expect(screen.getByLabelText('最大使用次数')).toHaveValue(1);
     expect(scopes.getByRole('radio', { name: /Prover/ })).not.toBeChecked();
     fireEvent.click(scopes.getByRole('radio', { name: /Prover/ }));
     fireEvent.change(screen.getByLabelText('备注'), { target: { value: '成'.repeat(81) } });

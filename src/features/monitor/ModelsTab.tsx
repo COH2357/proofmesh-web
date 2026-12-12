@@ -456,6 +456,7 @@ interface SanitizedWorkerRow {
   backend: string;
   trusted: boolean;
   onlyOwn: boolean;
+  sharedDrafts: boolean;
   activeJobs: number;
   maxConcurrency: number;
   jobsCompleted: number;
@@ -473,6 +474,7 @@ function sanitizeWorker(worker: PoolWorker, index: number): SanitizedWorkerRow {
     status: worker.status || 'UNKNOWN',
     backend: worker.backend || '—',
     trusted: Boolean(worker.trusted),
+    sharedDrafts: worker.capabilities?.participant_shared_drafts === true,
     onlyOwn: Boolean(worker.capabilities?.only_own),
     activeJobs: worker.active_jobs,
     maxConcurrency: worker.max_concurrency,
@@ -528,7 +530,7 @@ function VerifierHealthSection({ snapshot }: { snapshot: LiveSnapshot | null }) 
         render: (row) => (
           <div className="badge-group">
             <Badge tone={row.trusted ? 'skin' : 'muted'}>{row.trusted ? '可信算力' : '普通'}</Badge>
-            <Badge tone="muted">{row.onlyOwn ? '仅本人草稿' : '共享池'}</Badge>
+            <Badge tone="muted">{row.onlyOwn ? '仅本人草稿' : row.sharedDrafts ? '共享草稿' : '共享池'}</Badge>
           </div>
         ),
       },

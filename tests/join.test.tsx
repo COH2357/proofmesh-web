@@ -121,6 +121,42 @@ describe('join page — quick start & artifacts', () => {
 });
 
 describe('join page — Verifier node onboarding', () => {
+  it.each([
+    'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist',
+    'https://self-host.example',
+  ])('uses the configured v3 channel for %s without legacy worker instructions', async (origin) => {
+    mockHost(defaultHost({
+      'GET /api/web/bootstrap': { body: { github_enabled: true, installer_origin: origin } },
+      '/client-bundle.json': { body: { client_version: '3.0.0' } },
+    }));
+    renderJoin('/join');
+    await screen.findByText(/其他成员的共享草稿/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Linux / WSL' }));
+    expect(screen.getByText(`curl -fsSL ${origin}/install.sh | sh`)).toBeInTheDocument();
+    expect(screen.queryByText(/DEV 测试版/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/worker enroll/)).not.toBeInTheDocument();
+  });
+
+  it('uses the staging channel, hides legacy artifacts and supports a verifier-only prompt', async () => {
+    const { calls } = mockHost(defaultHost({
+      'GET /api/web/bootstrap': {
+        body: { github_enabled: true, github_bound: true, installer_origin: 'https://proofmesh.dwknowledge.cloud' },
+      },
+      '/api/github/join': { body: { open_registration: true } },
+    }));
+    renderJoin('/join#invite?code=advanced-example&scope=planner');
+    await screen.findByRole('link', { name: '在个人中心追加身份' });
+    expect(sessionStorage.getItem('proofmesh_github_invite')).toBe('advanced-example');
+    expect(screen.getByText(/DEV 测试版/)).toBeInTheDocument();
+    expect(screen.getByText(/其他成员的共享草稿/)).toBeInTheDocument();
+    expect(calls.some((call) => call.path === '/client-bundle.json')).toBe(false);
+    fireEvent.click(screen.getByRole('tab', { name: 'Windows' }));
+    expect(screen.getByText('irm https://raw.githubusercontent.com/ProofMesh-org/ProofMesh/v3-dev-dist/install.ps1 | iex')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Prover/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Verifier/ }));
+    expect(screen.getByText(/身份为 verifier，使用 Host 返回的成员 ID/)).toHaveTextContent('仅选 Verifier 无需 MCP');
+  });
+
   it('displays worker enroll, 0600 deploy/verifier/.env, docker compose and warns against legacy install.sh', async () => {
     mockHost(defaultHost());
     const writeText = vi.fn().mockResolvedValue(undefined);

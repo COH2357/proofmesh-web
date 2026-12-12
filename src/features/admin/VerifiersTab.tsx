@@ -39,6 +39,7 @@ interface MergedWorker {
   jobs_completed: number;
   jobs_failed: number;
   trusted: boolean;
+  sharedDrafts: boolean;
   worker_version: string | null;
   health_status: string | null;
   cooldown_until: number | null;
@@ -62,6 +63,7 @@ function mergeWorkers(poolWorkers: PoolWorker[] | undefined, adminWorkers: Admin
       jobs_completed: 0,
       jobs_failed: 0,
       trusted: Boolean(w.trusted),
+      sharedDrafts: w.participant_shared_drafts === true,
       worker_version: w.worker_version ?? null,
       health_status: w.health_status ?? null,
       cooldown_until: w.cooldown_until ?? null,
@@ -82,6 +84,7 @@ function mergeWorkers(poolWorkers: PoolWorker[] | undefined, adminWorkers: Admin
       jobs_completed: w.jobs_completed,
       jobs_failed: w.jobs_failed,
       trusted: w.trusted ?? existing?.trusted ?? false,
+      sharedDrafts: w.capabilities?.participant_shared_drafts ?? existing?.sharedDrafts ?? false,
       worker_version: w.worker_version ?? existing?.worker_version ?? null,
       health_status: existing?.health_status ?? (w.status === 'ONLINE' ? 'HEALTHY' : w.status),
       cooldown_until: existing?.cooldown_until ?? null,
@@ -251,7 +254,7 @@ export function VerifiersTab({ overview, onRefreshOverview }: VerifiersTabProps)
           <Badge tone={row.status === 'ONLINE' ? 'flesh' : 'muted'}>
             {row.status === 'ONLINE' ? '在线' : row.status === 'STALE' ? '陈旧' : row.status}
           </Badge>
-          <Badge tone={row.trusted ? 'skin' : 'muted'}>{row.trusted ? '可信' : '草稿'}</Badge>
+          <Badge tone={row.trusted ? 'skin' : 'muted'}>{row.trusted ? '可信' : row.sharedDrafts ? '共享草稿' : '草稿'}</Badge>
         </div>
       ),
     },

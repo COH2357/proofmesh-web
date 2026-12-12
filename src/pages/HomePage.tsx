@@ -12,7 +12,7 @@ import {
   PLATFORMS,
   detectPlatform,
   installCommand,
-  safeInstallerOrigin,
+  installerChannel,
   type Platform,
 } from '@/features/join/install';
 
@@ -72,8 +72,7 @@ function JoinCard({ sectionRef }: { sectionRef: RefObject<HTMLElement | null> })
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const baseId = useId();
 
-  const origin =
-    safeInstallerOrigin(bootstrap.installer_origin) ?? safeInstallerOrigin(SITE.fallbackInstallerOrigin);
+  const { scripts: origin, dev } = installerChannel(bootstrap.installer_origin);
   const command = bootstrapReady && origin ? installCommand(platform, origin) : null;
   const current = PLATFORMS.find((item) => item.id === platform) ?? PLATFORMS[0];
 
@@ -98,6 +97,7 @@ function JoinCard({ sectionRef }: { sectionRef: RefObject<HTMLElement | null> })
         <h2 id={`${baseId}-title`}>一键接入</h2>
         <span className="card-meta">Python 3.11+</span>
       </div>
+      {bootstrapReady && dev && <p className="hint">DEV 测试版 · 仅连接预发站，使用独立的安装目录和身份授权。</p>}
       <div className="tabs" role="tablist" aria-label="操作系统" onKeyDown={onKeyDown}>
         {PLATFORMS.map((item, index) => (
           <button

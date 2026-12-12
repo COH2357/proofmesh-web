@@ -10,6 +10,7 @@ import { commands } from '@/api/endpoints';
 import type { RedeemResponse } from '@/api/types';
 import { CopyButton } from '@/components/CopyButton';
 import { Badge, useToast } from '@/components/ui';
+import { useJoinPolicy } from './useJoinPolicy';
 import { useSession } from '@/core/session';
 import {
   MEMBER_ID_ERROR,
@@ -33,6 +34,7 @@ const ROLE_OPTIONS: Array<{ key: RedeemRoleKey; label: string; desc: string }> =
 
 export function InviteRedeemSection() {
   const { bootstrap, bootstrapReady, client, setToken, token: activeToken } = useSession();
+  const policy = useJoinPolicy();
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -56,7 +58,7 @@ export function InviteRedeemSection() {
   const [redeemed, setRedeemed] = useState<RedeemResponse | null>(null);
 
   useEffect(() => {
-    if (!bootstrapReady) return;
+    if (!bootstrapReady || (bootstrap.github_bound && !policy.ready)) return;
     const parsed = parseInviteLocation(location.search, location.hash);
     if (!bootstrap.github_enabled && (parsed.code || parsed.scope)) {
       setScope(parsed.scope);
@@ -64,7 +66,7 @@ export function InviteRedeemSection() {
     }
     if (parsed.code) {
       if (bootstrap.github_enabled) {
-        if (bootstrap.github_bound) {
+        if (bootstrap.github_bound && !policy.supported) {
           clearGithubInvite();
         } else {
           setStorageFailed(!saveGithubInvite(parsed.code, parsed.scope));
@@ -86,7 +88,7 @@ export function InviteRedeemSection() {
         element.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
       }
     }
-  }, [bootstrapReady, bootstrap.github_enabled, bootstrap.github_bound, location.pathname, location.search, location.hash, navigate]);
+  }, [policy.ready, policy.supported, bootstrapReady, bootstrap.github_enabled, bootstrap.github_bound, location.pathname, location.search, location.hash, navigate]);
 
   const toggleRole = (key: RedeemRoleKey) => {
     setRoles((current) => ({ ...current, [key]: !current[key] }));
@@ -155,14 +157,18 @@ export function InviteRedeemSection() {
         tabIndex={-1}
       >
         <h2 id={`${baseId}-title`}>使用 GitHub 身份加入团队</h2>
-        {bootstrap.github_bound ? (
+        {policy.open ? (
+          <p>普通身份无需邀请码，可在个人中心选择身份。新增 Planner 需高级邀请码。</p>
+        ) : bootstrap.github_bound && policy.supported ? (
+          <p>可在个人中心凭邀请码追加身份。</p>
+        ) : bootstrap.github_bound ? (
           <p>当前 GitHub 账号已绑定成员。如需调整角色，请联系管理员。</p>
         ) : (
           <p>请在个人中心登录 GitHub，填写成员 ID 并选择角色。可同时勾选 Prover 和 Verifier。</p>
         )}
         {storageFailed ? <p role="alert">浏览器无法暂存邀请码，请在个人中心手动填写原邀请码。</p> : null}
         <Link className="button button-primary button-small" to="/account">
-          {bootstrap.github_bound ? '查看个人中心' : '前往个人中心加入团队'}
+          {bootstrap.github_bound ? (policy.supported ? '在个人中心追加身份' : '查看个人中心') : '前往个人中心加入团队'}
         </Link>
       </section>
     );

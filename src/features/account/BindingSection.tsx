@@ -3,6 +3,7 @@ import { errorMessage } from '@/api/client';
 import { commands } from '@/api/endpoints';
 import type { GithubAccount } from '@/api/types';
 import { useSession } from '@/core/session';
+import { useJoinPolicy } from '@/features/join/useJoinPolicy';
 import { useToast } from '@/components/ui';
 import {
   clearGithubInvite,
@@ -15,6 +16,7 @@ import { sanitizeSecretError } from './format';
 
 const INVITE_ROLES: Array<{ id: string; label: string }> = [
   { id: 'prover', label: 'prover（证明者）' },
+  { id: 'researcher', label: 'researcher（探索者，复用 prover 权限）' },
   { id: 'planner', label: 'planner（规划者）' },
   { id: 'verifier', label: 'verifier（验证者）' },
 ];
@@ -26,21 +28,30 @@ export interface BindingSectionProps {
 }
 
 export function BindingSection({ account, onAccountUpdated, onRefresh }: BindingSectionProps) {
+  const policy = useJoinPolicy();
   const unbound = !account.member_id && !account.pending;
 
   useEffect(() => {
-    if (!unbound) clearGithubInvite();
-  }, [unbound]);
+    if (!unbound && policy.ready && (!policy.supported || account.pending)) clearGithubInvite();
+  }, [unbound, policy.ready, policy.supported, account.pending]);
+
+  const form = policy.ready && !account.pending && (unbound || policy.supported) ? (
+    <InviteJoinForm
+      key={JSON.stringify([account.member_id, account.roles])}
+      account={account}
+      policy={policy}
+      onAccountUpdated={onAccountUpdated}
+      onRefresh={onRefresh}
+    />
+  ) : null;
 
   if (unbound) {
     return (
       <div className="split" aria-label="成员身份绑定">
-        <section className="card account-onboarding-card" aria-label="凭邀请码加入">
-          <h2>凭邀请码加入</h2>
-          <p className="hint">
-            新成员可使用管理员签发的团队邀请码直接创建成员身份并绑定当前 GitHub 账号。
-          </p>
-          <InviteJoinForm onAccountUpdated={onAccountUpdated} onRefresh={onRefresh} />
+        <section className="card account-onboarding-card" aria-label={policy.open ? '选择成员身份' : '凭邀请码加入'}>
+          <h2>{policy.open ? '选择成员身份' : '凭邀请码加入'}</h2>
+          <p className="hint">{policy.open ? '普通身份可直接加入，新增 Planner 需要高级邀请码。' : '使用团队邀请码创建成员身份并绑定当前 GitHub 账号。'}</p>
+          {form}
         </section>
 
         <section className="card account-onboarding-card" aria-label="绑定旧成员令牌">
@@ -60,13 +71,16 @@ export function BindingSection({ account, onAccountUpdated, onRefresh }: Binding
     : '面向需要迁移旧式具名成员令牌的老成员：提交旧令牌后将由 Host 核验并进入绑定或审批流程，令牌不会被浏览器保存。';
 
   return (
-    <details className="card account-disclosure">
-      <summary className="account-disclosure-summary">{summaryTitle}</summary>
-      <div className="account-disclosure-body stack">
-        <p className="hint">{description}</p>
-        <LegacyTokenBindForm onAccountUpdated={onAccountUpdated} onRefresh={onRefresh} />
-      </div>
-    </details>
+    <>
+      {form}
+      <details className="card account-disclosure">
+        <summary className="account-disclosure-summary">{summaryTitle}</summary>
+        <div className="account-disclosure-body stack">
+          <p className="hint">{description}</p>
+          <LegacyTokenBindForm onAccountUpdated={onAccountUpdated} onRefresh={onRefresh} />
+        </div>
+      </details>
+    </>
   );
 }
 
@@ -75,7 +89,9 @@ interface BindingFormProps {
   onRefresh: () => void;
 }
 
-export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps) {
+function InviteJoinForm({ account, policy, onAccountUpdated, onRefresh }: BindingSectionProps & {
+  policy: ReturnType<typeof useJoinPolicy>;
+}) {
   const { client, refreshBootstrap } = useSession();
   const toast = useToast();
   const baseId = useId();
@@ -83,10 +99,25 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
   const [invite] = useState(readGithubInvite);
   const [code, setCode] = useState(invite.code);
   const ordinaryInvite = invite.scope === 'prover' && code.trim() === invite.code;
-  const [memberId, setMemberId] = useState('');
-  const [roles, setRoles] = useState<string[]>(['prover']);
+  const bound = Boolean(account.member_id);
+  const defaultId = policy.open && isValidMemberId(account.login) ? account.login : '';
+  const [memberId, setMemberId] = useState(account.member_id || defaultId);
+  const granted = new Set(account.roles);
+  if (granted.has('admin')) granted.add('planner');
+  if (granted.has('planner')) granted.add('prover');
+  if (granted.has('prover')) granted.add('researcher');
+  if (granted.has('draft_verifier') || granted.has('trusted_verifier') || granted.has('admin')) granted.add('verifier');
+  const [roles, setRoles] = useState<string[]>(() => {
+    if (invite.scope === 'planner' && invite.code && !granted.has('planner')) return ['planner'];
+    return bound ? [] : ['prover'];
+  });
+  const needsCode = !policy.open || roles.includes('planner');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const unavailable = (role: string) =>
+    granted.has(role) || (role === 'verifier' && account.verifier_mode === 'local');
+  if (bound && INVITE_ROLES.every((item) => unavailable(item.id))) return null;
 
   const toggleRole = (roleId: string) => {
     setRoles((current) =>
@@ -100,7 +131,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
     const trimmedCode = code.trim();
     const trimmedMember = memberId.trim();
 
-    if (!trimmedCode) {
+    if (needsCode && !trimmedCode) {
       setError('请输入有效的团队邀请码。');
       return;
     }
@@ -116,20 +147,27 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
     setSubmitting(true);
     setError('');
     try {
-      const updated = await commands.joinWithInvite(client, {
-        code: trimmedCode,
+      const request = {
+        code: needsCode ? trimmedCode : '',
         member_id: trimmedMember,
-        roles,
-      });
+        roles: [...new Set(roles.map((role) => role === 'researcher' ? 'prover' : role))],
+      };
+      if (policy.supported) await commands.joinGithub(client, request);
+      const updated = policy.supported
+        ? await commands.githubAccount(client)
+        : await commands.joinWithInvite(client, request);
       clearGithubInvite();
       setCode('');
-      setMemberId('');
+      setRoles([]);
       onAccountUpdated(updated);
       await refreshBootstrap();
       onRefresh();
-      toast.show(`已加入团队，成员 ID：${updated.member_id ?? trimmedMember}`, { tone: 'success' });
+      toast.show(bound ? '身份已更新' : `已加入团队，成员 ID：${updated.member_id ?? trimmedMember}`, { tone: 'success' });
     } catch (err) {
-      const safeMessage = sanitizeSecretError(errorMessage(err), trimmedCode);
+      const reason = sanitizeSecretError(errorMessage(err), trimmedCode);
+      const safeMessage = reason.includes('valid invitation required')
+        ? '请输入有效的邀请码，新增 Planner 需要高级邀请。'
+        : reason.includes('member_id is already registered') ? '成员 ID 已占用，请换一个。' : reason;
       setError(safeMessage);
       toast.show(safeMessage, { tone: 'error' });
     } finally {
@@ -138,10 +176,11 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
   };
 
   return (
-    <form className="stack" onSubmit={(event) => void onSubmit(event)} autoComplete="off">
+    <form className={bound ? 'card stack' : 'stack'} onSubmit={(event) => void onSubmit(event)} autoComplete="off">
+      {bound && <h2>追加身份</h2>}
       <div className="field">
         <label className="field-label" htmlFor={`${baseId}-code`}>
-          邀请码
+          {policy.open && !needsCode ? '邀请码（非高级链接可留空）' : '邀请码'}
         </label>
         <input
           id={`${baseId}-code`}
@@ -151,7 +190,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
           placeholder="输入团队邀请码"
           autoComplete="off"
           spellCheck={false}
-          required
+          required={needsCode}
           disabled={submitting}
           value={code}
           onChange={(event) => {
@@ -179,6 +218,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
           spellCheck={false}
           required
           disabled={submitting}
+          readOnly={bound}
           value={memberId}
           onChange={(event) => {
             setMemberId(event.target.value);
@@ -192,7 +232,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
         <legend>申请角色</legend>
         <div className="account-role-options">
           {INVITE_ROLES.map((item) => {
-            const checked = roles.includes(item.id);
+            const checked = granted.has(item.id) || roles.includes(item.id);
             return (
               <label
                 key={item.id}
@@ -204,7 +244,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
                   name="invite-roles"
                   value={item.id}
                   checked={checked}
-                  disabled={submitting || (ordinaryInvite && item.id === 'planner')}
+                  disabled={submitting || unavailable(item.id) || (ordinaryInvite && item.id === 'planner')}
                   onChange={() => toggleRole(item.id)}
                 />
                 <span>{item.label}</span>
@@ -222,7 +262,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
 
       <div className="actions">
         <button type="submit" className="button button-primary button-small" disabled={submitting}>
-          {submitting ? '提交中…' : '凭邀请码加入'}
+          {submitting ? '提交中…' : bound ? '追加身份' : policy.open ? '加入团队' : '凭邀请码加入'}
         </button>
       </div>
     </form>

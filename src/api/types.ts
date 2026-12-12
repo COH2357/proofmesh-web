@@ -184,6 +184,7 @@ export interface InternalCredits {
 
 /** `POST /auth/github/account` — summary of the signed-in GitHub account. */
 export interface GithubAccount {
+  verifier_mode?: string;
   login: string;
   github_id?: number | string;
   member_id?: string | null;
@@ -745,7 +746,7 @@ export interface PoolWorker extends WorkerHardwareFields {
   total_compile_ms?: number;
   trusted?: boolean;
   worker_version?: string | null;
-  capabilities?: { only_own?: boolean; [key: string]: unknown };
+  capabilities?: { only_own?: boolean; participant_shared_drafts?: boolean; [key: string]: unknown };
 }
 
 /** `GET /api/verifiers` */
@@ -918,6 +919,7 @@ export interface WorkerSelfcheck {
 
 /** Workers listed by `/api/admin/overview`; deliberately without hardware fields. */
 export interface AdminWorker {
+  participant_shared_drafts?: boolean;
   worker_id?: string | null;
   status?: string | null;
   trusted?: boolean | null;
