@@ -1,15 +1,18 @@
 /* Site header: brand, page links, sign-in control and theme switch. */
 
 import { useState, type FormEvent } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { paths } from '@/api/endpoints';
 import { useSession } from '@/core/session';
+import { useSlidingIndicator } from '@/core/useSlidingIndicator';
 import { WelcomeLink } from '@/features/welcome/WelcomeBanner';
 import { useTheme } from '@/core/theme';
 import { GithubMark, MoonIcon, ProofMeshMark, SunIcon } from './icons';
 
 export function SiteHeader() {
   const { isAdmin } = useSession();
+  const location = useLocation();
+  const navRef = useSlidingIndicator<HTMLElement>(location.pathname);
 
   return (
     <header className="site-header">
@@ -17,7 +20,8 @@ export function SiteHeader() {
         <ProofMeshMark size={26} className="brand-mark" />
         <span>ProofMesh</span>
       </Link>
-      <nav className="site-nav" aria-label="主导航">
+      <nav ref={navRef} className="site-nav sliding-tabs" aria-label="主导航">
+        <span className="sliding-indicator" aria-hidden="true" />
         <NavLink to="/" end>
           首页
         </NavLink>

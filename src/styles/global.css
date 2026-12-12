@@ -229,6 +229,7 @@ main:focus {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
+  padding: 3px 5px;
 }
 
 .site-nav a {
@@ -247,7 +248,53 @@ main:focus {
 
 .site-nav a[aria-current='page'] {
   color: var(--text);
+  background: transparent;
+}
+
+/* Shared animated selection pill. The active element is measured by
+ * useSlidingIndicator; the indicator only moves, it never changes layout. */
+.sliding-tabs {
+  position: relative;
+}
+
+.sliding-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: var(--indicator-width, 0px);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.18);
+  opacity: var(--indicator-opacity, 0);
+  pointer-events: none;
+  z-index: 0;
+  transform: translate3d(var(--indicator-left, 0px), 0, 0);
+  will-change: transform;
+}
+
+.tabs {
+  overflow: hidden;
+}
+
+.site-nav .sliding-indicator {
+  top: 3px;
+  bottom: 3px;
   background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.site-nav a,
+.tabs [role='tab'],
+.subtabs .subtab {
+  position: relative;
+  z-index: 1;
+}
+
+.tabs [role='tab'][aria-selected='true'],
+.subtabs .subtab[aria-selected='true'] {
+  background: transparent;
+  box-shadow: none;
 }
 
 .header-actions {
@@ -837,7 +884,7 @@ main:focus {
   align-self: flex-start;
   gap: 2px;
   margin-bottom: 14px;
-  padding: 3px;
+  padding: 4px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--well);
@@ -860,9 +907,9 @@ main:focus {
 }
 
 .tabs [role='tab'][aria-selected='true'] {
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--text);
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.18);
+  box-shadow: none;
 }
 
 .command {
@@ -1758,7 +1805,7 @@ main:focus {
   display: inline-flex;
   max-width: 100%;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1788,9 +1835,9 @@ main:focus {
 }
 
 .subtab[aria-selected='true'] {
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--text);
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.18);
+  box-shadow: none;
 }
 
 .subtab:focus-visible {
