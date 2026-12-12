@@ -1094,14 +1094,23 @@ export function ResearchPanel({
         ) : (
           <>
             {orders.map((order) => (
-              <p key={order.work_id}>
-                {`工单 #${order.work_id} ${order.status} · ${order.node_id} v${order.version} · ${peerText(
-                  order.direction,
-                  delimiter,
-                )} · 委派 ${order.delegated_by} / ${order.planner_agent} · 执行 ${
+              <article
+                className="research-order"
+                key={order.work_id}
+                data-status={order.status}
+                aria-label={`工单 #${order.work_id} ${order.status}`}
+              >
+                <div className="research-order-head">
+                  <strong className="research-order-id">{`工单 #${order.work_id}`}</strong>
+                  <span className="badge">{order.status}</span>
+                  <span className="research-order-node">{`${order.node_id} v${order.version}`}</span>
+                  <span className="research-order-span">{`${order.minutes} 分钟 · 已申报 Token ${order.tokens_used}`}</span>
+                </div>
+                <p className="research-order-body">{peerText(order.direction, delimiter)}</p>
+                <p className="research-order-foot">{`委派 ${order.delegated_by} / ${order.planner_agent} · 执行 ${
                   order.operator || '待认领'
-                } / ${order.agent || '—'} · ${order.minutes} 分钟 · 已申报 Token ${order.tokens_used}`}
-              </p>
+                } / ${order.agent || '—'}`}</p>
+              </article>
             ))}
             {events.map((event) => {
               const key = `${event.work_id}-${event.event_id}`;

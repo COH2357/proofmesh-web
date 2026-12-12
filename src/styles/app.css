@@ -398,3 +398,57 @@ button.section-link.feed-more {
     -webkit-user-select: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * 协同探索 · 工单条目（#research-results）
+ *
+ * 每个工单原先是一个 `<p>`，号/状态/节点/方向/委派/执行/时长/Token 全用「·」
+ * 串成一段，direction 一长就糊成一整块。这里把字段拆成「标题行 + 方向正文 +
+ * 尾行」三层并包进一张卡片，让每条工单可以单独扫读；纯排版层，不改数据与交互。
+ * ------------------------------------------------------------------------- */
+.research-order {
+  margin-block: 10px;
+  padding: 12px 16px;
+  border-inline-start: 3px solid var(--field-border);
+  max-inline-size: 58rem;
+}
+.research-order[data-status='OPEN'] {
+  border-inline-start-color: var(--accent);
+}
+.research-order-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.research-order-id {
+  font-family: var(--font-mono);
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+.research-order-head .badge {
+  padding: 1px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.research-order[data-status='OPEN'] .badge {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.research-order-node,
+.research-order-span,
+.research-order-foot {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.research-order-body {
+  margin-block: 6px 4px;
+  line-height: 1.66;
+  overflow-wrap: anywhere;
+}
+.research-order-foot {
+  margin-block: 0;
+}
