@@ -14,7 +14,7 @@
 | 剥离方式 | 用一次性脚本从 Engine 模块导入并导出运行时产物，再拆分为 markup/CSS/JS 与图标、客户端目录、提示词等派生文件；快照与脚本已在交付前删除，派生产物提交在 `src/`（重建方式见 §2.2） |
 | 重构栈 | React 19、TypeScript 5.8、Vite 6、react-router-dom 7；无 UI 框架，直接复用 Engine 的 Metro 设计系统 CSS |
 | 前后端分离 | `src/api/` 是唯一知道 URL 的层；`mock/server.mjs` 是这份契约的独立实现（无 Python、无数据库、无第三方依赖） |
-| 后端接口 | 48 条 REST/MCP 端点（§5）；其中 **1 条是本次新增的「假设 API」**：`GET /api/web/bootstrap`（替代全部服务端渲染注入）。另有 3 条在 Engine 中已存在、但本次被提升为 SPA 契约并显式登记：`POST /auth/github/account`、`GET /api/me/agents?activity=1`、`POST /api/me/agents/revoke` |
+| 后端接口 | 47 条 REST/MCP 端点（§5）；其中 **1 条是本次新增的「假设 API」**：`GET /api/web/bootstrap`（替代全部服务端渲染注入）。另有 3 条在 Engine 中已存在、但本次被提升为 SPA 契约并显式登记：`POST /auth/github/account`、`GET /api/me/agents?activity=1`、`POST /api/me/agents/revoke` |
 | 验证 | `tsc --noEmit` 0 错误；`vite build` 成功；`vitest` 63 项通过；`node --test` 17 项契约测试通过；五张页面截图（§7）均为真实浏览器渲染 |
 | 未完成 | 见 §8：Agent 开工提示词为精简版、工作台租约倒计时用本机时钟等（均已标注） |
 
@@ -335,6 +335,7 @@ Engine 的 `update()` 是「一个 15s 轮询重渲染全部」，React 侧改�
 | 32 | `POST /api/admin/reload` | `{}` | 重载部署配置（期间其他请求返回 503 + `reload_status:"pending"`） |
 | 33 | `POST /api/admin/settings` | `{key,expected,value}` 或 `{key:'advanced_worker_overrides',member_id,worker_id,expected,value}` | `{value}`；`value:null` 恢复启动值；`409` 表示基线过期 |
 | 34 | `POST /api/admin/verifiers/cooldown` | `{worker_id,duration_seconds\|null,reason}` | 设置/解除冷静期 |
+| 35a | `POST /api/admin/github/promote-verifier` | `{github_id,member_id,expected_roles}` → `{promoted_devices}` | 单独提升草稿验证权限，保留设备凭据与 Prover 会话。冲突时刷新成员状态，不回退到角色重置接口。 |
 | 35 | `POST /api/admin/github` | `{action:'approve'\|'reject'\|'roles'\|'remove'\|'start_migration',github_id?,request_id?,roles?}` | GitHub 迁移操作 |
 | 36 | `POST /api/admin/explorations/<work>/candidates/<cand>/adopt` | `{}` | 采纳探索候选并检查胶水 |
 | 37 | `POST /api/tasks/<task>/notes` | `{kind,node_id\|null,content}`（2048 UTF-8 字节） | 发布任务公告 |
@@ -348,7 +349,6 @@ Engine 的 `update()` 是「一个 15s 轮询重渲染全部」，React 侧改�
 | 45 | `POST /mcp` | JSON-RPC：`initialize`/`tools/list`/`tools/call`；前端用 `verify_draft`、`review_exploration_candidate`、`apply_exploration_candidate`、`resolve_exploration` | 探索候选审批与草稿校验 |
 | 46 | `POST /auth/github/account` | 见 5.2④ | 个人中心全部写操作 |
 | 47 | `POST /auth/github/logout` | `{}` | 登出 |
-| 48 | `POST /api/admin/github/promote-verifier` | `{github_id,member_id,expected_roles[]}` | 返回 `{promoted_devices}`，仅提升草稿验证权限并保留设备凭据。需先启用 Host 的 `admin-control` 路由组。 |
 
 ### 5.5 `GET /api/admin/overview` 结构（管理员控制台全部数据）
 
@@ -554,5 +554,5 @@ npm run typecheck && npm test && npm run test:api && npm run build
 
 - **剥离是彻底的**：控制台 SPA、个人中心、接入页、样式、图标、KaTeX 资源、提示词与客户端目录全部从 Engine 提取并有脚本可复现；Engine 不再需要渲染任何 HTML 才能支撑这套前端。
 - **重构保留了功能与外观**：DOM/类名契约保真使 100 KB 的 Metro 设计系统逐字节复用；四大视图与个人中心的功能点（含长列表分页、搜索、Markdown+LaTeX 编辑预览、租约倒计时、提案审批、配置热改、邀请发放）都已用 React 重写。
-- **前后端真正分离**：48 条端点的调用与字段全部收敛在 `src/api/endpoints.ts` 与本文 §5；`mock/server.mjs` 是这份契约的可执行版本，可独立启动并被契约测试覆盖。
+- **前后端真正分离**：47 条端点的调用与字段全部收敛在 `src/api/endpoints.ts` 与本文 §5；`mock/server.mjs` 是这份契约的可执行版本，可独立启动并被契约测试覆盖。
 - **耦合点已显式化**：§6 的 16 条耦合点都给出了「假设的独立 API」与对应前端实现，后续接真实 Engine 时只需让后端满足 §5 的字段语义。
