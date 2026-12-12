@@ -12,9 +12,11 @@ React 19 + TypeScript + Vite，纯静态产物；所有数据来自 ProofMesh Ho
 | `/workbench`、`/workbench/:taskId` | 证明工作台：任务目录与创建、证明树（视觉缩进封顶 4 级，兼容深度 ≥ 8 树）、节点详检与 6 项操控、合并证明、笔记与公告、提案与策略、探索工单采纳、MCP 草稿验证、工具库检索 |
 | `/join`、`/join/form` | 接入指南：一键安装与制品校验、容器化 Verifier 节点注册（`worker enroll` + `deploy/verifier/.env`）、邀请码兑换（`#invite?code=`）、官方社群 |
 | `/auth/github/account`、`/account` | 个人中心（GitHub OAuth 落地 `#welcome` 与成员令牌双模式）：账号摘要、积分来源、并行 Agent 控制与撤销、设备撤销、旧令牌防回显绑定与邀请加入 |
-| `/admin` | 管理员控制台（`?tab=overview\|access\|config\|verifiers\|github\|goldbach`，仅 `admin` 显示导航）：运维与维护模式、邀请/令牌治理、公告与乐观锁配置、验证节点健康与冷静期、GitHub 团队审批、Goldbach 同步目录 |
+| `/admin` | 管理员控制台（`?tab=overview\|access\|config\|verifiers\|github\|goldbach`，具名管理员和 Host 管理令牌可见）：运维与维护模式、邀请/令牌治理、公告与乐观锁配置、验证节点健康与冷静期、GitHub 团队审批、Goldbach 同步目录 |
 
-旧链接自动兼容：`/live`、`/status`、`/#live…` → `/monitor`；`/tasks`、`/tasks/:taskId`、`/#workbench…` → `/workbench`；`/#invite…` → `/join#invite…`（保留 `code`/`scope` 查询参数）；`/#admin` → `/admin`；其余未知路径回到首页。除首页外各业务页均按 `React.lazy` 分包懒加载。
+旧链接自动兼容：`/live`、`/status`、`/#live…` → `/monitor`；`/tasks`、`/tasks/:taskId`、`/#workbench…` → `/workbench`；`/#invite…` → `/join#invite…`（读取邀请码后从地址栏移除 `code`）；`/#admin` → `/admin`；其余未知路径回到首页。除首页外各业务页均按 `React.lazy` 分包懒加载。
+
+启用 GitHub 登录时，接入页在当前标签页暂存邀请码和邀请范围。登录后在个人中心确认成员 ID 与角色，绑定成功后清除暂存。未启用 GitHub 登录时，接入页直接兑换个人令牌。
 
 ## 快速开始
 

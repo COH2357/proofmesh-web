@@ -1,12 +1,10 @@
 /* Section 3 — Invite code redemption (`#invite`, `?code=...`, `#invite?code=...`).
  *
- * Calls `POST /api/invites/redeem` (201) and presents the one-time token in a
- * prominent security card with copy + immediate session connection (when not
- * superseded by an active GitHub OAuth session).
+ * GitHub hosts bind in AccountPage. Only token hosts redeem here.
  */
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { errorMessage } from '@/api/client';
 import { commands } from '@/api/endpoints';
 import type { RedeemResponse } from '@/api/types';
@@ -17,6 +15,8 @@ import {
   MEMBER_ID_ERROR,
   MEMBER_ID_HINT,
   buildRedeemRoles,
+  saveGithubInvite,
+  clearGithubInvite,
   isValidMemberId,
   parseInviteLocation,
   type InviteScope,
@@ -32,9 +32,11 @@ const ROLE_OPTIONS: Array<{ key: RedeemRoleKey; label: string; desc: string }> =
 ];
 
 export function InviteRedeemSection() {
-  const { bootstrap, client, setToken, token: activeToken } = useSession();
+  const { bootstrap, bootstrapReady, client, setToken, token: activeToken } = useSession();
   const toast = useToast();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [storageFailed, setStorageFailed] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const baseId = useId();
 
@@ -54,16 +56,27 @@ export function InviteRedeemSection() {
   const [redeemed, setRedeemed] = useState<RedeemResponse | null>(null);
 
   useEffect(() => {
+    if (!bootstrapReady) return;
     const parsed = parseInviteLocation(location.search, location.hash);
-    if (parsed.code) {
-      setCode(parsed.code);
+    if (!bootstrap.github_enabled && (parsed.code || parsed.scope)) {
+      setScope(parsed.scope);
+      setRoles((current) => ({ ...current, planner: parsed.scope === 'planner' }));
     }
-    if (parsed.scope === 'planner') {
-      setScope('planner');
-      setRoles((current) => ({ ...current, planner: true }));
-    } else if (parsed.scope === 'prover') {
-      setScope('prover');
-      setRoles((current) => ({ ...current, planner: false }));
+    if (parsed.code) {
+      if (bootstrap.github_enabled) {
+        if (bootstrap.github_bound) {
+          clearGithubInvite();
+        } else {
+          setStorageFailed(!saveGithubInvite(parsed.code, parsed.scope));
+        }
+      } else {
+        setCode(parsed.code);
+      }
+      // Keep credentials out of browser history and subsequent navigation.
+      const query = new URLSearchParams(location.search);
+      query.delete('code');
+      const hash = parsed.scope ? `#invite?scope=${parsed.scope}` : '#invite';
+      navigate({ pathname: location.pathname, search: query.toString(), hash }, { replace: true });
     }
     if (parsed.shouldFocus) {
       setHighlighted(true);
@@ -73,7 +86,7 @@ export function InviteRedeemSection() {
         element.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
       }
     }
-  }, [location.search, location.hash]);
+  }, [bootstrapReady, bootstrap.github_enabled, bootstrap.github_bound, location.pathname, location.search, location.hash, navigate]);
 
   const toggleRole = (key: RedeemRoleKey) => {
     setRoles((current) => ({ ...current, [key]: !current[key] }));
@@ -119,14 +132,41 @@ export function InviteRedeemSection() {
     }
   };
 
-  const githubSignedIn = Boolean(bootstrap.github_username);
-  const tokenAlreadyConnected = Boolean(redeemed && activeToken === redeemed.token && !githubSignedIn);
+  const tokenAlreadyConnected = Boolean(redeemed && activeToken === redeemed.token);
 
   const handleConnectToken = () => {
-    if (!redeemed || githubSignedIn) return;
+    if (!redeemed) return;
     setToken(redeemed.token);
     toast.show(`已连接成员 ${redeemed.member_id} 的令牌`, { tone: 'success' });
   };
+
+  if (!bootstrapReady) {
+    return <section id="invite" className="card join-section" aria-busy="true" />;
+  }
+
+  if (bootstrap.github_enabled) {
+    return (
+      <section
+        id="invite"
+        ref={sectionRef}
+        className="card join-section"
+        data-highlighted={highlighted ? 'true' : undefined}
+        aria-labelledby={`${baseId}-title`}
+        tabIndex={-1}
+      >
+        <h2 id={`${baseId}-title`}>使用 GitHub 身份加入团队</h2>
+        {bootstrap.github_bound ? (
+          <p>当前 GitHub 账号已绑定成员。如需调整角色，请联系管理员。</p>
+        ) : (
+          <p>请在个人中心登录 GitHub，填写成员 ID 并选择角色。可同时勾选 Prover 和 Verifier。</p>
+        )}
+        {storageFailed ? <p role="alert">浏览器无法暂存邀请码，请在个人中心手动填写原邀请码。</p> : null}
+        <Link className="button button-primary button-small" to="/account">
+          {bootstrap.github_bound ? '查看个人中心' : '前往个人中心加入团队'}
+        </Link>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -153,13 +193,6 @@ export function InviteRedeemSection() {
         )}
       </div>
 
-      {githubSignedIn ? (
-        <p className="notice" role="status">
-          当前已登录 GitHub 账号 <strong className="mono-text">{bootstrap.github_username}</strong>。你也可以直接前往{' '}
-          <Link to="/account">个人中心</Link> 使用邀请码完成账号绑定。
-        </p>
-      ) : null}
-
       <form className="stack" onSubmit={(event) => void handleSubmit(event)} noValidate>
         <div className="form-grid">
           <div className="field">
@@ -168,7 +201,7 @@ export function InviteRedeemSection() {
             </label>
             <input
               id={`${baseId}-code`}
-              type="text"
+              type="password"
               className="input mono-text"
               placeholder="例如 pmi_…"
               value={code}
@@ -289,30 +322,17 @@ export function InviteRedeemSection() {
           </div>
 
           <div className="token-actions">
-            {githubSignedIn ? (
-              <>
-                <Link className="button button-primary button-small" to="/account">
-                  前往个人中心绑定
-                </Link>
-                <span className="hint">
-                  当前为 GitHub 登录态（{bootstrap.github_username}），GitHub 会话会优先覆盖本地令牌，请在个人中心绑定。
-                </span>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="button button-primary button-small"
-                  onClick={handleConnectToken}
-                  disabled={tokenAlreadyConnected}
-                >
-                  {tokenAlreadyConnected ? '已连接当前会话' : '立即连接此令牌'}
-                </button>
-                <span className="hint">
-                  连接后将在当前浏览器保存临时令牌，可直接查看完整监控、工作台与个人状态。
-                </span>
-              </>
-            )}
+            <button
+              type="button"
+              className="button button-primary button-small"
+              onClick={handleConnectToken}
+              disabled={tokenAlreadyConnected}
+            >
+              {tokenAlreadyConnected ? '已连接当前会话' : '立即连接此令牌'}
+            </button>
+            <span className="hint">
+              连接后将在当前浏览器保存临时令牌，可直接查看完整监控、工作台与个人状态。
+            </span>
           </div>
         </div>
       ) : null}

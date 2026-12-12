@@ -4,33 +4,20 @@ import { commands } from '@/api/endpoints';
 import type { GithubAccount } from '@/api/types';
 import { useSession } from '@/core/session';
 import { useToast } from '@/components/ui';
-import { sanitizeSecretError, validateMemberId } from './format';
+import {
+  clearGithubInvite,
+  isValidMemberId,
+  MEMBER_ID_ERROR,
+  MEMBER_ID_HINT,
+  readGithubInvite,
+} from '@/features/join/invite';
+import { sanitizeSecretError } from './format';
 
 const INVITE_ROLES: Array<{ id: string; label: string }> = [
   { id: 'prover', label: 'prover（证明者）' },
   { id: 'planner', label: 'planner（规划者）' },
   { id: 'verifier', label: 'verifier（验证者）' },
 ];
-
-const INVITE_SESSION_KEY = 'proofmesh_github_invite';
-
-function readPrefilledInvite(): string {
-  try {
-    return sessionStorage.getItem(INVITE_SESSION_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function clearPrefilledInvite(): void {
-  try {
-    if (sessionStorage.getItem(INVITE_SESSION_KEY)) {
-      sessionStorage.removeItem(INVITE_SESSION_KEY);
-    }
-  } catch {
-    /* storage may be unavailable */
-  }
-}
 
 export interface BindingSectionProps {
   account: GithubAccount;
@@ -40,6 +27,10 @@ export interface BindingSectionProps {
 
 export function BindingSection({ account, onAccountUpdated, onRefresh }: BindingSectionProps) {
   const unbound = !account.member_id && !account.pending;
+
+  useEffect(() => {
+    if (!unbound) clearGithubInvite();
+  }, [unbound]);
 
   if (unbound) {
     return (
@@ -89,15 +80,13 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
   const toast = useToast();
   const baseId = useId();
 
-  const [code, setCode] = useState<string>(() => readPrefilledInvite());
+  const [invite] = useState(readGithubInvite);
+  const [code, setCode] = useState(invite.code);
+  const ordinaryInvite = invite.scope === 'prover' && code.trim() === invite.code;
   const [memberId, setMemberId] = useState('');
   const [roles, setRoles] = useState<string[]>(['prover']);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    clearPrefilledInvite();
-  }, []);
 
   const toggleRole = (roleId: string) => {
     setRoles((current) =>
@@ -115,9 +104,8 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
       setError('请输入有效的团队邀请码。');
       return;
     }
-    const memberError = validateMemberId(trimmedMember);
-    if (memberError) {
-      setError(memberError);
+    if (!isValidMemberId(trimmedMember)) {
+      setError(trimmedMember ? MEMBER_ID_ERROR : '请填写期望的成员 ID。');
       return;
     }
     if (roles.length === 0) {
@@ -133,6 +121,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
         member_id: trimmedMember,
         roles,
       });
+      clearGithubInvite();
       setCode('');
       setMemberId('');
       onAccountUpdated(updated);
@@ -167,6 +156,10 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
           value={code}
           onChange={(event) => {
             setCode(event.target.value);
+            if (invite.code) clearGithubInvite();
+            if (invite.scope === 'prover' && event.target.value.trim() === invite.code) {
+              setRoles((current) => current.filter((role) => role !== 'planner'));
+            }
             if (error) setError('');
           }}
         />
@@ -192,7 +185,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
             if (error) setError('');
           }}
         />
-        <span className="field-hint">2–32 位，以小写字母或数字开头，支持小写字母、数字、_ 和 -。</span>
+        <span className="field-hint">{MEMBER_ID_HINT}</span>
       </div>
 
       <fieldset className="account-role-fieldset">
@@ -211,7 +204,7 @@ export function InviteJoinForm({ onAccountUpdated, onRefresh }: BindingFormProps
                   name="invite-roles"
                   value={item.id}
                   checked={checked}
-                  disabled={submitting}
+                  disabled={submitting || (ordinaryInvite && item.id === 'planner')}
                   onChange={() => toggleRole(item.id)}
                 />
                 <span>{item.label}</span>

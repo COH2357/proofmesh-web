@@ -45,7 +45,8 @@ describe('usePagination', () => {
   });
 });
 
-describe('Badge', () => {  it('renders a toned pill with an optional title', () => {
+describe('Badge', () => {
+  it('renders a toned pill with an optional title', () => {
     render(
       <Badge tone="pit" title="需要复查">
         失败

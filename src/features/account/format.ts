@@ -3,7 +3,6 @@
 import type { BadgeTone } from '@/components/ui';
 
 const DASH = '—';
-const MEMBER_ID_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -59,16 +58,6 @@ export function agentStatusMeta(status: string): { label: string; tone: BadgeTon
     default:
       return { label: status || '未知', tone: 'muted' };
   }
-}
-
-/** Validates member_id format against Host rules (2–32 chars of a-z, 0-9, _ or -). */
-export function validateMemberId(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return '请填写期望的成员 ID。';
-  if (!MEMBER_ID_RE.test(trimmed)) {
-    return '成员 ID 须为 2–32 位，以小写字母或数字开头，仅可包含小写字母、数字、_ 或 -。';
-  }
-  return null;
 }
 
 /** Ensures a submitted secret token or invite code is never echoed back in error output. */

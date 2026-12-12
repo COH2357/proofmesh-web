@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { resolveLegacyHash } from '../src/App';
 import { SITE } from '../src/config/site';
@@ -23,6 +23,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -54,6 +55,16 @@ describe('routes', () => {
     await waitFor(() => expect(location.pathname).toBe('/workbench/L-task-001'));
   });
 
+  it('decodes a task ID containing a literal percent only once', async () => {
+    const { calls } = host({
+      '/api/runtime': { body: { github_login: false, auth_required: false } },
+      '/api/tasks': { body: [] },
+      '/api/tasks/percent%25': { status: 404, body: { error: 'unknown task' } },
+    });
+    renderAt('/workbench/percent%25');
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/tasks/percent%25')).toBe(true));
+  });
+
   it('redirects legacy /#workbench and /#workbench/<task> bookmarks into /workbench', async () => {
     host();
     const first = renderAt('/#workbench');
@@ -67,15 +78,43 @@ describe('routes', () => {
     await waitFor(() => expect(location.pathname).toBe('/workbench/L-deep-tree-069'));
   });
 
-  it('redirects legacy /#invite?... bookmarks to /join#invite?... while preserving code and scope', async () => {
-    host();
-    renderAt('/#invite?code=pmi_mockalpha01&scope=prover');
-    expect(await screen.findByRole('heading', { level: 1, name: '接入指南' })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(location.pathname).toBe('/join');
-      expect(location.hash).toBe('#invite?code=pmi_mockalpha01&scope=prover');
+  it('carries a legacy invite through GitHub login, retry and multi-role binding', async () => {
+    const firstHost = host();
+    const first = renderAt('/#invite?code=pmi_mockalpha01&scope=prover');
+    expect(await screen.findByRole('link', { name: '前往个人中心加入团队' })).toHaveAttribute('href', '/account');
+    await waitFor(() => expect(location.hash).toBe('#invite?scope=prover'));
+    expect(location.pathname).toBe('/join');
+    expect(screen.queryByRole('button', { name: '兑换个人令牌' })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('proofmesh_github_invite')).toBe('pmi_mockalpha01');
+    expect(firstHost.calls.some((call) => call.path === '/api/invites/redeem')).toBe(false);
+    first.unmount();
+
+    let attempts = 0;
+    const { calls } = host({
+      '/auth/github/session': { body: { login: 'octocat', bound: false } },
+      'POST /auth/github/account': (init) => {
+        const body = JSON.parse(String(init?.body));
+        if (body.code && ++attempts === 1) return { status: 409, body: { error: '成员 ID 已占用' } };
+        return {
+          body: { login: 'octocat', member_id: attempts > 1 ? 'A.b' : null, roles: [], devices: [] },
+        };
+      },
+      '/api/me/agents?activity=1': { body: { agents: [] } },
     });
+    renderAt('/auth/github/account#welcome');
     expect(await screen.findByLabelText('邀请码')).toHaveValue('pmi_mockalpha01');
+    expect(screen.getByLabelText('planner（规划者）')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('期望成员 ID'), { target: { value: 'A' } });
+    fireEvent.click(screen.getByLabelText('verifier（验证者）'));
+    fireEvent.click(screen.getByRole('button', { name: '凭邀请码加入' }));
+    await waitFor(() => expect(attempts).toBe(1));
+    expect(sessionStorage.getItem('proofmesh_github_invite')).toBe('pmi_mockalpha01');
+    fireEvent.change(screen.getByLabelText('期望成员 ID'), { target: { value: 'A.b' } });
+    fireEvent.click(screen.getByRole('button', { name: '凭邀请码加入' }));
+    await waitFor(() => expect(sessionStorage.getItem('proofmesh_github_invite')).toBeNull());
+    expect(calls.filter((call) => call.path === '/auth/github/account').map((call) => call.body))
+      .toContainEqual({ code: 'pmi_mockalpha01', member_id: 'A.b', roles: ['prover', 'verifier'] });
+    expect(calls.some((call) => call.path === '/api/invites/redeem')).toBe(false);
   });
 
   it('redirects legacy /#admin bookmark to /admin', async () => {

@@ -551,7 +551,7 @@ describe('account page', () => {
     fireEvent.change(screen.getByLabelText('邀请码'), { target: { value: 'pmi_invite_01' } });
     fireEvent.change(screen.getByLabelText('期望成员 ID'), { target: { value: 'BAD!' } });
     fireEvent.click(screen.getByRole('button', { name: '凭邀请码加入' }));
-    expect(await screen.findByText(/成员 ID 须为 2–32 位/)).toBeInTheDocument();
+    expect(await screen.findByText(/成员 ID 格式不正确/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/github/account' && Boolean((c.body as { code?: string })?.code))).toBe(false);
 
     /* Valid submission with prover + planner roles. */

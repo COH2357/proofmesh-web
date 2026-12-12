@@ -175,7 +175,7 @@ const DISPATCH_PAUSE_CATEGORIES = ['MANUAL', 'HARD_WALL', 'DUPLICATE_LEMMA', 'CO
 const NOTE_KINDS = ['proof_idea', 'blocker', 'mathlib_tip', 'question', 'planner_broadcast', 'handoff'];
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MODULE_RE = /^[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*$/;
-const MEMBER_ID_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
+const MEMBER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 
 /** `pm_domain::is_goldbach_gap_id`: `L-` + one or more `-`-separated [a-z0-9]+ segments. */
 function isGoldbachGapId(taskId) {
@@ -2032,7 +2032,7 @@ function consumeInvite(code, requestedRoles) {
 }
 
 function validateMemberId(value) {
-  if (typeof value !== 'string' || !MEMBER_ID_RE.test(value)) fail(400, 'member_id must be 2–32 characters of a-z, 0-9, _ or -');
+  if (typeof value !== 'string' || !MEMBER_ID_RE.test(value)) fail(400, 'member_id must be 1–32 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit');
   return value;
 }
 

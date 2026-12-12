@@ -44,8 +44,7 @@ type WorkbenchTabId =
   | 'toolkit';
 
 export function WorkbenchPage() {
-  const { taskId: rawTaskId } = useParams<{ taskId?: string }>();
-  const taskId = rawTaskId ? decodeURIComponent(rawTaskId) : undefined;
+  const { taskId } = useParams<{ taskId?: string }>();
   const navigate = useNavigate();
   const session = useSession();
 
@@ -73,7 +72,7 @@ export function WorkbenchPage() {
   const tasksQuery = useQuery<TaskListItem[]>({
     key: canLoadWorkbench ? `wb-tasks:${session.authEpoch}` : null,
     enabled: canLoadWorkbench,
-    fetcher: (signal) => reads.tasks(clientOrSession(session), signal),
+    fetcher: (signal) => reads.tasks(session.client, signal),
   });
 
   const taskQuery = useQuery<TaskDetail>({
@@ -320,10 +319,6 @@ export function WorkbenchPage() {
       />
     </div>
   );
-}
-
-function clientOrSession(session: ReturnType<typeof useSession>) {
-  return session.client;
 }
 
 function TaskHeroCard({ task }: { task: TaskDetail }) {

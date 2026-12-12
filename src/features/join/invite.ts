@@ -2,6 +2,38 @@
 
 export type InviteScope = 'prover' | 'planner';
 
+const INVITE_SESSION_KEY = 'proofmesh_github_invite';
+const SCOPE_SESSION_KEY = 'proofmesh_github_invite_scope';
+
+export function saveGithubInvite(code: string, scope: InviteScope | null): boolean {
+  try {
+    sessionStorage.setItem(INVITE_SESSION_KEY, code);
+    sessionStorage.setItem(SCOPE_SESSION_KEY, scope ?? '');
+    return true;
+  } catch {
+    clearGithubInvite();
+    return false;
+  }
+}
+
+export function readGithubInvite() {
+  try {
+    const code = sessionStorage.getItem(INVITE_SESSION_KEY) ?? '';
+    return { code, scope: parseScope(sessionStorage.getItem(SCOPE_SESSION_KEY)) };
+  } catch {
+    return { code: '', scope: null };
+  }
+}
+
+export function clearGithubInvite() {
+  try {
+    sessionStorage.removeItem(INVITE_SESSION_KEY);
+    sessionStorage.removeItem(SCOPE_SESSION_KEY);
+  } catch {
+    /* Browsers can disable session storage. */
+  }
+}
+
 export type RedeemRoleKey = 'prover' | 'planner' | 'verifier' | 'researcher';
 
 export interface RedeemRoleSelection {
