@@ -136,14 +136,13 @@ describe('join page — Verifier node onboarding', () => {
     expect(await within(verifierSection).findByText(expectedEnroll)).toBeInTheDocument();
     expect(within(verifierSection).getByText('权限 0600')).toBeInTheDocument();
     expect(within(verifierSection).getByRole('link', { name: 'deploy/verifier' })).toHaveAttribute(
-      'href', 'https://github.com/ProofMesh-org/proofmesh-client/tree/main/deploy/verifier',
+      'href', 'https://github.com/ProofMesh-org/ProofMesh/tree/dev/deploy/verifier',
     );
     expect(within(verifierSection).getByText('chmod 600 deploy/verifier/.env')).toBeInTheDocument();
     const envBlock = verifierSection.querySelector('.code-block pre code');
     expect(envBlock?.textContent).toContain('PROOFMESH_TOKEN=');
     expect(envBlock?.textContent).toContain('PROOFMESH_URL=https://host.proofmesh.test');
-    expect(envBlock?.textContent).toContain('PROOFMESH_WORKER_ID=proofmesh-verifier');
-    expect(envBlock?.textContent).toContain('PROOFMESH_WORKER_FLAGS=--admission');
+    expect(envBlock?.textContent).not.toContain('PROOFMESH_WORKER_FLAGS');
     expect(within(verifierSection).getByText('docker compose up -d && docker compose ps')).toBeInTheDocument();
 
     await act(async () => {
@@ -361,7 +360,7 @@ describe('join pure helpers', () => {
     expect(verifierEnrollCommand('https://h.example')).toBe(
       'proofmesh-client worker enroll --host https://h.example --name proofmesh-verifier --role draft_verifier --token-out token.txt',
     );
-    expect(verifierEnvTemplate('https://h.example')).toContain('PROOFMESH_WORKER_FLAGS=--admission');
+    expect(verifierEnvTemplate('https://h.example')).toContain('PROOFMESH_URL=https://h.example');
     expect(extractBundleInfo(BUNDLE_MANIFEST)).toEqual({
       version: '2.15.0',
       sha256: BUNDLE_MANIFEST.files['client.pyz'].sha256,

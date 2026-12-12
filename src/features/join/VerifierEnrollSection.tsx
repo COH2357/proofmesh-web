@@ -2,7 +2,7 @@
  *
  * Aligned with proofmesh-client#27, proofmesh-daemon#8, and proofmesh-web#76:
  * pure Verifier nodes enroll via `proofmesh-client worker enroll`, write a 0600
- * `deploy/verifier/.env` with `--admission`, and launch via Docker Compose —
+ * `deploy/verifier/.env`, and launch via Docker Compose —
  * never instructing pure Verifier operators to run the legacy `install.sh` script.
  */
 
@@ -70,7 +70,7 @@ export function VerifierEnrollSection() {
           </div>
           <p className="hint">
             该命令通过客户端签发专属 <code className="code-inline">draft_verifier</code> 令牌并写入{' '}
-            <code className="code-inline">token.txt</code>。如需参与公共共享验证池，请联系管理员授予可信算力权限。
+            <code className="code-inline">token.txt</code>。官方容器通过自检后可参与共享草稿验证，正式验证需管理员授权。
           </p>
         </li>
 
@@ -99,12 +99,11 @@ export function VerifierEnrollSection() {
           </div>
           <p className="hint">
             先从{' '}
-            <a href="https://github.com/ProofMesh-org/proofmesh-client/tree/main/deploy/verifier" target="_blank" rel="noreferrer">
+            <a href="https://github.com/ProofMesh-org/ProofMesh/tree/dev/deploy/verifier" target="_blank" rel="noreferrer">
               deploy/verifier
             </a>{' '}
-            下载 compose.yml 和 .env.example，复制 .env.example 为 .env。将 <code className="code-inline">token.txt</code> 中的令牌填入{' '}
-            <code className="code-inline">PROOFMESH_TOKEN</code>；保持{' '}
-            <code className="code-inline">PROOFMESH_WORKER_FLAGS=--admission</code> 以启用节点自检准入，并将文件权限设为{' '}
+            下载 compose.yml，在同一目录按上方模板创建 .env。将 <code className="code-inline">token.txt</code> 中的令牌填入{' '}
+            <code className="code-inline">PROOFMESH_TOKEN</code>，并将文件权限设为{' '}
             <code className="code-inline">0600</code> 防止凭据泄露。
           </p>
         </li>

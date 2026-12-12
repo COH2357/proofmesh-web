@@ -88,11 +88,9 @@ export function verifierEnrollCommand(origin: string, workerName = DEFAULT_VERIF
   return `proofmesh-client worker enroll --host ${origin} --name ${workerName} --role draft_verifier --token-out token.txt`;
 }
 
-export function verifierEnvTemplate(origin: string, workerName = DEFAULT_VERIFIER_NAME): string {
+export function verifierEnvTemplate(origin: string): string {
   return [
     'PROOFMESH_TOKEN=<粘贴 token.txt 中的令牌>',
     `PROOFMESH_URL=${origin}`,
-    `PROOFMESH_WORKER_ID=${workerName}`,
-    'PROOFMESH_WORKER_FLAGS=--admission',
   ].join('\n');
 }
