@@ -312,7 +312,7 @@ describe('Tab 1: Overview & operations', () => {
       const maintCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/maintenance');
       expect(maintCall?.body).toEqual({ enabled: true });
     });
-    expect(await screen.findByText('维护模式已开启')).toBeInTheDocument();
+    expect(await screen.findByText('维护模式已开启', { selector: '.badge' })).toBeInTheDocument();
 
     /* Hot config reload: confirm modal -> POST /api/admin/reload */
     fireEvent.click(screen.getByRole('button', { name: '热重载配置' }));
