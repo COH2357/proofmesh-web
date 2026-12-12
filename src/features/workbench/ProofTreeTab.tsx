@@ -253,7 +253,8 @@ export function ProofTreeTab({
                               data-overflow="true"
                               title={`实际层级 L${depth}（超出第 4 级视觉缩进 +${overflowDepth}）`}
                             >
-                              L{depth} +{overflowDepth}
+                              <span aria-hidden="true">L{depth} +{overflowDepth}</span>
+                              <span className="sr-only">第 {depth} 级，超出缩进上限 {overflowDepth} 级</span>
                             </span>
                           ) : depth > 0 ? (
                             <span className="wb-depth-badge">L{depth}</span>

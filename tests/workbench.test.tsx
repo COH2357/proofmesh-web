@@ -401,6 +401,8 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     expect(deep8).toHaveAttribute('data-visual-depth', '4');
     expect(within(deep8).getByText('L8 +4')).toBeInTheDocument();
 
+    expect(within(deep8).getByRole('button', { name: /第 8 级，超出缩进上限 4 级/ })).toBeInTheDocument();
+
     expect(deep8Alt).toHaveAttribute('data-depth', '8');
     expect(deep8Alt).toHaveAttribute('data-visual-depth', '4');
     expect(within(deep8Alt).getByText('L8 +4')).toBeInTheDocument();
