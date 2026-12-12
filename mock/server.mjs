@@ -27,7 +27,7 @@ const HOST = process.env.MOCK_HOST || '127.0.0.1';
 const LEGACY_HEALTH_FIELD = process.env.MOCK_LEGACY_HEALTH === '1';
 const HOST_STARTED_AT = Math.floor(Date.now() / 1000) - 5 * 3600 - 17 * 60;
 const MOCK_VERSION = '3.0.0-mock';
-const MOCK_CLIENT_VERSION = '2.15.0';
+const MOCK_CLIENT_VERSION = '3.0.0';
 const MOCK_GITHUB_MODE = process.env.MOCK_GITHUB_MODE || 'compat'; // 'compat' | 'enabled' | 'disabled'
 const MOCK_DISABLE_BOOTSTRAP = process.env.MOCK_DISABLE_BOOTSTRAP === '1';
 const MOCK_PUBLIC_DASHBOARD = process.env.MOCK_PUBLIC_DASHBOARD !== '0';

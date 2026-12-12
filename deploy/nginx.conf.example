@@ -86,6 +86,7 @@ server {
   location = /install.sh   { include snippets/proofmesh-host.conf; }
   location = /install.ps1  { include snippets/proofmesh-host.conf; }
   location ^~ /client.pyz  { include snippets/proofmesh-host.conf; }
+  location = /verifier/compose.yml { alias /srv/proofmesh/verifier/compose.yml; }
   location = /client-bundle.json { include snippets/proofmesh-host.conf; }
 
   # snippets/proofmesh-host.conf:

@@ -66,6 +66,13 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const installerOrigin = bootstrap.installer_origin;
   const hostBase = useMemo(defaultBase, []);
   const [base, setBase] = useState(hostBase);
+  // Host and Client versions roll out independently.
+  const manifest = useQuery<{ client_version?: string }>({
+    key: installerOrigin ? paths.clientBundle() : null,
+    fetcher: (signal) => api.get(paths.clientBundle(), { signal }),
+  });
+  const v3 = Boolean(installerOrigin && base.replace(/\/+$/, '') === installerOrigin &&
+    manifest.data?.client_version?.startsWith('3.'));
   const [roleMode, setRoleMode] = useState('prover');
   const [clientId, setClientId] = useState(CLIENT_ADAPTERS[0]?.id ?? 'codex');
   const [member, setMember] = useState('bob');
@@ -158,8 +165,10 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   }, [agents, attachSlot]);
 
   const prompt = useMemo(
-    () => joinPrompt(inviteBaseUrl(base).endsWith('/') ? base : base, remoteVerifier),
-    [base, remoteVerifier],
+    () => v3
+      ? `请帮我接入 ProofMesh（${base}）。先确认我已通过团队邀请绑定 GitHub。使用邀请页提供的统一安装脚本，按我的选择接入身份。Researcher 与 Prover 共用凭据，Planner 仅限通过高级邀请获授权的数学组成员。请按脚本输出注册本机 MCP，保留已有服务，不要读取或输出令牌。验证连接后汇报可用工具，暂时不要领取任务。`
+      : joinPrompt(base, remoteVerifier),
+    [base, remoteVerifier, v3],
   );
 
   const built = useMemo(() => {
@@ -185,7 +194,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
       const url = inviteBaseUrl(base);
       const mcp = `${url}/mcp`;
       const onInstallerHost = Boolean(installerOrigin) && url === installerOrigin;
-      const useWizard = onInstallerHost && (!participant || automatic);
+      const useWizard = onInstallerHost && (v3 || !participant || automatic);
       const usingInvite = !onInstallerHost && credential === 'invite';
       if (!isValidMemberId(memberValue)) {
         throw new Error(MEMBER_ID_ERROR);
@@ -213,7 +222,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         joinCommand = linux;
         windowsCommand = windows;
         provideCommand = /Win/i.test(navigator.platform) ? windows : linux;
-        provideHelp = '在本机运行安装向导，选择 Prover 和实际使用的模型。';
+        provideHelp = v3
+          ? '在终端输入身份编号，空格分隔可多选。登录后按输出手动配置 MCP，或把配置提示交给本机 Agent。'
+          : '在本机运行安装向导，选择 Prover 和实际使用的模型。';
         attachFieldHidden = true;
         manualTokenNoteHidden = true;
       } else {
@@ -260,9 +271,11 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         `- 实时集群大屏：${url}/live`,
         `- 我的成员 ID：${memberValue}（角色：${roleLabel}）`,
       ];
-      if (participant) lines.push(`- 模型与客户端：model_id=${modelValue}，harness=${spec ? spec.harness : clientId}`);
+      if (participant && !v3) lines.push(`- 模型与客户端：model_id=${modelValue}，harness=${spec ? spec.harness : clientId}`);
       if (participant && taskValue) lines.push(`- 指定任务 ID：${taskValue}`);
-      if (participant && useWizard) lines.push('使用向导注册的 MCP，设备凭据由本机自动读取。');
+      if (participant && useWizard) {
+        lines.push(v3 ? '先按终端输出配置 MCP；实际模型和客户端由当前 Agent 上报。' : '使用向导注册的 MCP，设备凭据由本机自动读取。');
+      }
       if (participant && !useWizard) {
         lines.push('', '只使用已注册的 ProofMesh MCP 工具。工具缺失或认证失败时，请成员在本机审核接入设置。PROOFMESH_TOKEN 由成员管理。');
       }
@@ -335,6 +348,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     }
   }, [
     roleMode,
+    v3,
     clientId,
     member,
     model,
@@ -437,8 +451,9 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           </div>
           {onInstallerHost && (
             <p className="note" id="researcher-install-guide">
-              Researcher 参与已开启的协同探索。加入团队时选 Prover，安装角色选「Prover（仅注册交互式 MCP，不启动后台服务）」。
-              配置所用客户端后，用 Researcher 开工提示词开始探索。
+              {v3
+                ? '终端可多选身份。Researcher 与 Prover 共用连接，未开放探索时可先做证明。Planner 仅限通过高级邀请获授权的数学组成员。选 Verifier 时默认使用 Docker Compose。'
+                : 'Researcher 参与已开启的协同探索。加入团队时选 Prover，安装角色选「Prover（仅注册交互式 MCP，不启动后台服务）」。配置所用客户端后，用 Researcher 开工提示词开始探索。'}
             </p>
           )}
           {remoteVerifier && (
@@ -462,7 +477,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
             </button>
           </div>
           <p className="note" id="invite-code-hint" hidden={!code}>
-            邀请链接中的邀请码已暂存并从地址栏移除；向导提示输入邀请码时可点击「复制邀请码」。
+            邀请链接中的邀请码已暂存并从地址栏移除。需要时可点击「复制邀请码」。
           </p>
           <p className="note">
             可以直接把原始邀请链接私发给你的 Agent。它会询问成员 ID 和实际模型名，再代你接入。也可在下方自行领取。
@@ -772,7 +787,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
               ))}
             </select>
           </label>
-          <label id="client-field" hidden={!built.participant}>
+          <label id="client-field" hidden={v3 || !built.participant}>
             客户端
             <select id="invite-client" value={clientId} onChange={(event) => setClientId(event.target.value)}>
               {CLIENT_ADAPTERS.map((adapter) => (
@@ -944,18 +959,20 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
           </CopyButton>
         </div>
         <p>
-          以下命令适用于 macOS / Linux / WSL 的 POSIX shell，可由有本机权限的接入 Agent 配置。Windows 用户如看到「Windows 接入命令」，请在 cmd.exe 中执行。配置类客户端需合并下方配置片段；使用 stdio 的客户端还需先安装代理。
+          {v3
+            ? 'macOS / Linux / WSL 使用以下命令。完成 GitHub 授权后，按终端输出手动配置 MCP，或复制配置提示给本机 Agent。只选 Verifier 时无需配置 MCP。'
+            : '以下命令适用于 macOS / Linux / WSL 的 POSIX shell，可由有本机权限的接入 Agent 配置。配置类客户端需合并下方配置片段；使用 stdio 的客户端还需先安装代理。'}
         </p>
         <pre id="join-command">{built.joinCommand}</pre>
       </section>
       <section className="command-sheet" id="windows-command-section" hidden={!built.windowsCommand}>
         <div className="row heading">
-          <h2>Windows 接入命令（cmd.exe）</h2>
+          <h2>Windows 接入命令（{built.windowsCommand.startsWith('irm ') ? 'PowerShell' : 'cmd.exe'}）</h2>
           <CopyButton value={built.windowsCommand} label="已复制命令">
             复制命令
           </CopyButton>
         </div>
-        <p className="note">已代入当前页面选定的 Host 地址；直接在 cmd.exe 中执行。</p>
+        <p className="note">已代入当前页面选定的 Host 地址；请在上方指定的终端执行。</p>
         <pre id="windows-command">{built.windowsCommand}</pre>
       </section>
 
