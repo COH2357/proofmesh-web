@@ -714,26 +714,32 @@ describe('§3 collaborative exploration & POST /mcp 3-tool contract', () => {
 /* ========================================================================== */
 
 describe('§4 member & GitHub account flows', () => {
-  it('selects the four-role script by Client manifest independently of Host version', async () => {
-    window.__PROOFMESH_CONFIG__ = {
-      bootstrap: {
-        github_enabled: true, github_username: null, github_bound: false,
-        installer_origin: window.location.origin, remote_verifier: true, tokenless_workbench: false,
-        metacognition: false, admin_credential_configured: true, version: '2.15.0',
-      },
-    };
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) =>
-      String(input) === '/client-bundle.json'
-        ? respond(200, { client_version: '3.0.0' }) : respond(401, {})));
-    const { container } = render(
-      <UIProvider><SessionProvider><JoinView query={null} /></SessionProvider></UIProvider>,
-    );
-    await waitFor(() => expect(container.querySelector('#researcher-install-guide')?.textContent).toContain('共用连接'));
-    expect(container.querySelector('#join-command')?.textContent).toContain('/install.sh | sh');
-    expect(container.querySelector('#join-prompt')?.textContent).not.toContain('proofmesh connect');
-    expect(container.querySelector('#client-field')).not.toBeVisible();
-    expect(container.querySelector('#windows-command-section')?.textContent).toContain('PowerShell');
-  });
+  it.each([window.location.origin, 'https://proofmesh.goldbach.tech'])(
+    'selects the unified install scripts independently of Host version for %s', async (origin) => {
+      window.__PROOFMESH_CONFIG__ = {
+        api_base: origin,
+        bootstrap: {
+          github_enabled: true, github_username: null, github_bound: false,
+          installer_origin: origin, remote_verifier: true, tokenless_workbench: false,
+          metacognition: false, admin_credential_configured: true, version: '2.15.0',
+        },
+      };
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL) =>
+        String(input) === origin + '/client-bundle.json'
+          ? respond(200, { client_version: '3.0.0' }) : respond(401, {})));
+      const { container } = render(
+        <UIProvider><SessionProvider><JoinView query={null} /></SessionProvider></UIProvider>,
+      );
+      await waitFor(() => expect(container.querySelector('#researcher-install-guide')?.textContent).toContain('共用连接'));
+      const channel = origin === window.location.origin
+        ? origin : 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist';
+      expect(container.querySelector('#join-command')?.textContent).toBe(`curl -fsSL ${channel}/install.sh | sh`);
+      expect(container.querySelector('#windows-command')?.textContent).toBe(`irm ${channel}/install.ps1 | iex`);
+      expect(container.querySelector('#join-prompt')?.textContent).not.toContain('proofmesh connect');
+      expect(container.querySelector('#client-field')).not.toBeVisible();
+      expect(container.querySelector('#windows-command-section')?.textContent).toContain('PowerShell');
+    },
+  );
 
   it('consumes Host verifier_admission=true from POST /api/invites/redeem on JoinView', async () => {
     window.__PROOFMESH_CONFIG__ = {

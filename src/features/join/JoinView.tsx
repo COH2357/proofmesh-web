@@ -66,13 +66,17 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
   const installerOrigin = bootstrap.installer_origin;
   const hostBase = useMemo(defaultBase, []);
   const [base, setBase] = useState(hostBase);
-  // Host and Client versions roll out independently.
+  // The public v3 channel is published separately so existing v2 URLs keep working.
+  const publicSite = installerOrigin === 'https://proofmesh.goldbach.tech';
+  const scriptBase = publicSite
+    ? 'https://raw.githubusercontent.com/ProofMesh-org/proofmesh-client/v3-dist'
+    : installerOrigin;
   const manifest = useQuery<{ client_version?: string }>({
-    key: installerOrigin ? paths.clientBundle() : null,
+    key: installerOrigin && !publicSite ? paths.clientBundle() : null,
     fetcher: (signal) => api.get(paths.clientBundle(), { signal }),
   });
   const v3 = Boolean(installerOrigin && base.replace(/\/+$/, '') === installerOrigin &&
-    manifest.data?.client_version?.startsWith('3.'));
+    (publicSite || manifest.data?.client_version?.startsWith('3.')));
   const [roleMode, setRoleMode] = useState('prover');
   const [clientId, setClientId] = useState(CLIENT_ADAPTERS[0]?.id ?? 'codex');
   const [member, setMember] = useState('bob');
@@ -206,8 +210,8 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
         throw new Error('请输入有效的任务 ID');
       }
       const spec = CLIENT_ADAPTERS.find((adapter) => adapter.id === clientId);
-      const linux = installerOrigin ? `curl -fsSL ${installerOrigin}/install.sh | sh` : '';
-      const windows = installerOrigin ? `irm ${installerOrigin}/install.ps1 | iex` : '';
+      const linux = scriptBase ? `curl -fsSL ${scriptBase}/install.sh | sh` : '';
+      const windows = scriptBase ? `irm ${scriptBase}/install.ps1 | iex` : '';
 
       let joinCommand = '';
       let windowsCommand = '';
@@ -358,6 +362,7 @@ export function JoinView({ query }: { query: URLSearchParams | null }) {
     attachSlot,
     base,
     installerOrigin,
+    scriptBase,
     bootstrap.version,
     redeemed,
     prompt,
