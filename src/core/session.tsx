@@ -22,7 +22,7 @@ import {
 } from 'react';
 import { ApiClient } from '@/api/client';
 import { TOKEN_LIFETIME_MS, POLL_INTERVAL_MS, apiBase, injectedConfig, tokenStorageKey } from '@/api/config';
-import { commands, reads } from '@/api/endpoints';
+import { commands, isSessionInvalidationPath, reads } from '@/api/endpoints';
 import type { BootstrapResponse, HostHealth } from '@/api/types';
 import { useQuery } from './hooks';
 
@@ -186,9 +186,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  const connectedRef = useRef(false);
+  const unauthorizedHandlerRef = useRef<(status: number, path: string) => void>(() => {});
 
-  /* 401 on a stored token keeps the token so the visitor sees the error. */
-  const client = useMemo(() => new ApiClient(() => tokenRef.current), []);
+  /* A 401 invalidates the session, and a 403 from the identity/admin surfaces
+     means the current admin promise is gone; ordinary resource 403s (for
+     example a prover opening planner-only source) keep the session and render
+     the view's permission banner. */
+  const client = useMemo(
+    () =>
+      new ApiClient(() => tokenRef.current, (status, path) =>
+        unauthorizedHandlerRef.current(status, path),
+      ),
+    [],
+  );
 
   const applyBootstrap = useCallback((resolved: BootstrapResponse) => {
     setBootstrap(resolved);
@@ -248,6 +259,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [client]);
 
   const connected = Boolean(bootstrap.github_bound || token);
+  connectedRef.current = connected;
+
+  const handleUnauthorized = useCallback(
+    (status: number, path: string) => {
+      const sessionLevel = status === 401 || isSessionInvalidationPath(path);
+      if (!sessionLevel || (!connectedRef.current && !tokenRef.current)) return;
+      tokenRef.current = '';
+      writeStoredToken('');
+      setTokenState('');
+      client.invalidate();
+      setAuthEpoch((epoch) => epoch + 1);
+      setBootstrap((prev) =>
+        prev.github_bound || prev.github_username
+          ? { ...prev, github_bound: false, github_username: null }
+          : prev,
+      );
+    },
+    [client],
+  );
+  unauthorizedHandlerRef.current = handleUnauthorized;
 
   const { data: health } = useQuery<HostHealth>({
     key: `health:${connected ? 'auth' : 'anon'}:${authEpoch}`,
