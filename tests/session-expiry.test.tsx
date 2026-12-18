@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tokenStorageKey } from '../src/api/config';
@@ -10,15 +10,22 @@ import { mockHost } from './helpers';
 function Probe() {
   const s = useSession();
   return (
-    <pre data-testid="probe">
-      {JSON.stringify({
-        isAdmin: s.isAdmin,
-        connected: s.connected,
-        roles: s.roles,
-        health: s.health?.role ?? null,
-        githubBound: s.bootstrap.github_bound,
-      })}
-    </pre>
+    <>
+      <pre data-testid="probe">
+        {JSON.stringify({
+          isAdmin: s.isAdmin,
+          connected: s.connected,
+          roles: s.roles,
+          health: s.health?.role ?? null,
+          memberId: s.memberId,
+          token: s.token,
+          githubBound: s.bootstrap.github_bound,
+        })}
+      </pre>
+      <button type="button" onClick={() => s.setToken('token-b')}>
+        switch-account
+      </button>
+    </>
   );
 }
 
@@ -168,5 +175,73 @@ describe('session expiry clears credentials and loaded admin state', () => {
     );
     expect(screen.queryByRole('tab', { name: '总览与运维' })).toBeNull();
     expect(screen.queryByRole('tab', { name: '邀请与令牌' })).toBeNull();
+  });
+
+  it('keeps the newly signed-in account when an older delayed /api/health 401 arrives', async () => {
+    writeStoredToken('token-a');
+    let resolveOldHealth!: (response: Response) => void;
+    const oldHealth = new Promise<Response>((resolve) => {
+      resolveOldHealth = resolve;
+    });
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const auth = headers.Authorization ?? '';
+      if (path === '/api/web/bootstrap') {
+        return json({
+          github_enabled: false,
+          github_username: null,
+          github_bound: false,
+          installer_origin: null,
+        });
+      }
+      if (path === '/api/health') {
+        if (auth === 'Bearer token-a') return oldHealth;
+        if (auth === 'Bearer token-b') {
+          return json({ ok: true, role: 'admin', roles: ['admin', 'planner'], member_id: 'bob' });
+        }
+      }
+      return json({ error: 'not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <SessionProvider>
+        <Probe />
+      </SessionProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith('/api/health') &&
+            ((init?.headers ?? {}) as Record<string, string>).Authorization === 'Bearer token-a',
+        ),
+      ).toBe(true),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'switch-account' }));
+    await waitFor(() => {
+      const probe = screen.getByTestId('probe').textContent ?? '';
+      expect(probe).toContain('"isAdmin":true');
+      expect(probe).toContain('"memberId":"bob"');
+      expect(probe).toContain('"token":"token-b"');
+    });
+
+    await act(async () => {
+      resolveOldHealth(json({ error: 'old session expired' }, 401));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const probe = screen.getByTestId('probe').textContent ?? '';
+    expect(probe).toContain('"isAdmin":true');
+    expect(probe).toContain('"connected":true');
+    expect(probe).toContain('"memberId":"bob"');
+    expect(probe).toContain('"token":"token-b"');
+    expect(localStorage.getItem(tokenStorageKey())).not.toBeNull();
   });
 });

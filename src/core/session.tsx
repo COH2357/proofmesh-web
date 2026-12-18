@@ -205,11 +205,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setBootstrap(resolved);
     /* A GitHub session supersedes any stored member token. */
     if (resolved.github_username) {
+      const hadToken = Boolean(tokenRef.current);
       writeStoredToken('');
       tokenRef.current = '';
       setTokenState('');
+      if (hadToken) client.invalidate();
     }
-  }, []);
+  }, [client]);
 
   useEffect(() => {
     let cancelled = false;
@@ -255,6 +257,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     writeStoredToken('');
+    client.invalidate();
     location.assign('/');
   }, [client]);
 
