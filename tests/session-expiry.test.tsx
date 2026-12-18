@@ -25,6 +25,14 @@ function Probe() {
       <button type="button" onClick={() => s.setToken('token-b')}>
         switch-account
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          void s.client.get('/api/protected').catch(() => undefined);
+        }}
+      >
+        probe-protected
+      </button>
     </>
   );
 }
@@ -75,7 +83,7 @@ afterEach(() => {
 });
 
 describe('session expiry clears credentials and loaded admin state', () => {
-  it('drops the admin identity after /api/health returns 401', async () => {
+  it('drops the admin identity after /api/health returns 401 while keeping the session for guidance', async () => {
     let expired = false;
     const { calls } = mockHost({
       '/api/web/bootstrap': {
@@ -109,20 +117,22 @@ describe('session expiry clears credentials and loaded admin state', () => {
     await waitFor(() => {
       const probe = screen.getByTestId('probe').textContent ?? '';
       expect(probe).toContain('"isAdmin":false');
-      expect(probe).toContain('"connected":false');
       expect(probe).toContain('"health":null');
+      expect(probe).toContain('"memberId":null');
       expect(probe).toContain('"roles":[]');
-      expect(probe).toContain('"githubBound":false');
+      expect(probe).toContain('"connected":true');
+      expect(probe).toContain('"githubBound":true');
     });
   });
 
-  it('removes a stored member token when the session is rejected', async () => {
+  it('removes a stored member token when another protected endpoint returns 401', async () => {
     writeStoredToken('pm-live-token');
     mockHost({
       '/api/web/bootstrap': {
         body: { github_enabled: false, github_username: null, github_bound: false, installer_origin: null },
       },
-      '/api/health': { status: 401, body: { error: 'token revoked' } },
+      '/api/health': { body: { ok: true, role: 'prover', roles: ['prover'], member_id: 'ada' } },
+      '/api/protected': { status: 401, body: { error: 'token revoked' } },
     });
 
     render(
@@ -131,6 +141,8 @@ describe('session expiry clears credentials and loaded admin state', () => {
       </SessionProvider>,
     );
 
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toContain('"connected":true'));
+    fireEvent.click(screen.getByRole('button', { name: 'probe-protected' }));
     await waitFor(() => expect(localStorage.getItem(tokenStorageKey())).toBeNull());
     await waitFor(() => {
       const probe = screen.getByTestId('probe').textContent ?? '';
@@ -177,11 +189,11 @@ describe('session expiry clears credentials and loaded admin state', () => {
     expect(screen.queryByRole('tab', { name: '邀请与令牌' })).toBeNull();
   });
 
-  it('keeps the newly signed-in account when an older delayed /api/health 401 arrives', async () => {
+  it('keeps the newly signed-in account when an older delayed protected 401 arrives', async () => {
     writeStoredToken('token-a');
-    let resolveOldHealth!: (response: Response) => void;
-    const oldHealth = new Promise<Response>((resolve) => {
-      resolveOldHealth = resolve;
+    let resolveOldProtected!: (response: Response) => void;
+    const oldProtected = new Promise<Response>((resolve) => {
+      resolveOldProtected = resolve;
     });
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), {
@@ -201,11 +213,14 @@ describe('session expiry clears credentials and loaded admin state', () => {
         });
       }
       if (path === '/api/health') {
-        if (auth === 'Bearer token-a') return oldHealth;
+        if (auth === 'Bearer token-a') {
+          return json({ ok: true, role: 'prover', roles: ['prover'], member_id: 'ada' });
+        }
         if (auth === 'Bearer token-b') {
           return json({ ok: true, role: 'admin', roles: ['admin', 'planner'], member_id: 'bob' });
         }
       }
+      if (path === '/api/protected' && auth === 'Bearer token-a') return oldProtected;
       return json({ error: 'not found' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -215,11 +230,13 @@ describe('session expiry clears credentials and loaded admin state', () => {
         <Probe />
       </SessionProvider>,
     );
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toContain('"connected":true'));
+    fireEvent.click(screen.getByRole('button', { name: 'probe-protected' }));
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
           ([url, init]) =>
-            String(url).endsWith('/api/health') &&
+            String(url).endsWith('/api/protected') &&
             ((init?.headers ?? {}) as Record<string, string>).Authorization === 'Bearer token-a',
         ),
       ).toBe(true),
@@ -234,7 +251,7 @@ describe('session expiry clears credentials and loaded admin state', () => {
     });
 
     await act(async () => {
-      resolveOldHealth(json({ error: 'old session expired' }, 401));
+      resolveOldProtected(json({ error: 'old session expired' }, 401));
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     const probe = screen.getByTestId('probe').textContent ?? '';

@@ -20,9 +20,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiClient } from '@/api/client';
+import { ApiClient, ApiError } from '@/api/client';
 import { TOKEN_LIFETIME_MS, POLL_INTERVAL_MS, apiBase, injectedConfig, tokenStorageKey } from '@/api/config';
-import { commands, isSessionInvalidationPath, reads } from '@/api/endpoints';
+import { commands, isHealthPath, isSessionInvalidationPath, reads } from '@/api/endpoints';
 import type { BootstrapResponse, HostHealth } from '@/api/types';
 import { useQuery } from './hooks';
 
@@ -40,6 +40,12 @@ export interface SessionValue {
   client: ApiClient;
   /** Caller identity from GET /api/health (only fetched while connected). */
   health: HostHealth | null;
+  /** True while the initial or refreshed GET /api/health request is in flight. */
+  healthLoading: boolean;
+  /** Latest GET /api/health error while connected, if any. */
+  healthError: Error | null;
+  /** Re-runs GET /api/health after invalidating the client's response cache. */
+  refreshHealth: () => void;
   /** Roles of the caller (empty while anonymous or before /api/health answers). */
   roles: string[];
   memberId: string | null;
@@ -266,6 +272,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const handleUnauthorized = useCallback(
     (status: number, path: string) => {
+      // /api/health failures are surfaced by the pages as an identity error
+      // state with an explicit clear-token action; keep the credential so the
+      // visitor can read the guidance and retry.
+      if (isHealthPath(path)) return;
       const sessionLevel = status === 401 || isSessionInvalidationPath(path);
       if (!sessionLevel || (!connectedRef.current && !tokenRef.current)) return;
       tokenRef.current = '';
@@ -283,14 +293,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
   unauthorizedHandlerRef.current = handleUnauthorized;
 
-  const { data: health } = useQuery<HostHealth>({
+  const {
+    data: health,
+    loading: healthLoading,
+    error: healthError,
+    refresh: reloadHealth,
+  } = useQuery<HostHealth>({
     key: `health:${connected ? 'auth' : 'anon'}:${authEpoch}`,
     enabled: connected,
     interval: POLL_INTERVAL_MS,
     fetcher: () => reads.health(client),
   });
 
-  const currentHealth = connected ? health : null;
+  const refreshHealth = useCallback(() => {
+    client.invalidate();
+    reloadHealth();
+  }, [client, reloadHealth]);
+
+  const healthAuthFailed =
+    healthError instanceof ApiError && (healthError.status === 401 || healthError.status === 403);
+  // An auth-failed health probe must never keep serving the previous identity
+  // as if the session were still valid.
+  const currentHealth = connected && !healthAuthFailed ? health : null;
+  const currentHealthLoading = connected ? healthLoading : false;
+  const currentHealthError = connected ? healthError : null;
   const roles = useMemo(() => healthRoles(currentHealth), [currentHealth]);
 
   const value = useMemo<SessionValue>(() => {
@@ -306,6 +332,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       authEpoch,
       client,
       health: currentHealth,
+      healthLoading: currentHealthLoading,
+      healthError: currentHealthError,
+      refreshHealth,
       roles,
       memberId: currentHealth?.member_id ?? null,
       isAdmin,
@@ -317,7 +346,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       githubLogoutFailed,
       refreshBootstrap,
     };
-  }, [bootstrap, bootstrapReady, token, connected, authEpoch, client, currentHealth, roles, setToken, signOutGithub, githubLogoutFailed, refreshBootstrap]);
+  }, [
+    bootstrap,
+    bootstrapReady,
+    token,
+    connected,
+    authEpoch,
+    client,
+    currentHealth,
+    currentHealthLoading,
+    currentHealthError,
+    refreshHealth,
+    roles,
+    setToken,
+    signOutGithub,
+    githubLogoutFailed,
+    refreshBootstrap,
+  ]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
