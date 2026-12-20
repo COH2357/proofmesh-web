@@ -105,9 +105,10 @@ export function WorkbenchPage() {
 
   const requestedTab = parseWorkbenchTab(searchParams.get('tab'));
   const verifierOnly = session.connected && isVerifierOnlyRoles(session.roles);
-  const canLoadWorkbench = session.bootstrapReady && session.canOpenWorkbench && !verifierOnly;
+  const canLoadWorkbench =
+    session.bootstrapReady && session.canOpenWorkbench && session.rolesReady && !verifierOnly;
   const canCreateTask = session.isPlanner || session.isAdmin;
-  const canVerifyDraft = session.connected && !verifierOnly;
+  const canVerifyDraft = session.connected && session.rolesReady && !verifierOnly;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkbenchTabId>(requestedTab);

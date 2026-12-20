@@ -59,10 +59,14 @@ export function PatrolPage() {
   // #99 review round 2: the Host answers 403 to verifier-only credentials on
   // the patrol reads (same boundary as the task queue), so those callers must
   // not fire the queries at all — they get a role notice instead of an error.
-  // bootstrapReady holds the gate until /api/health has resolved the roles,
-  // so no request fires in the gap before verifier-only roles are known.
+  // `rolesReady` holds the gate until /api/health has resolved the roles for
+  // the current credential, so no request fires in the gap before verifier-only
+  // roles are known.
   const canRead =
-    session.bootstrapReady && session.connected && !isVerifierOnlyRoles(session.roles);
+    session.bootstrapReady
+    && session.connected
+    && session.rolesReady
+    && !isVerifierOnlyRoles(session.roles);
 
   useEffect(() => {
     document.title = '成果巡检 · ProofMesh';

@@ -48,6 +48,10 @@ export interface SessionValue {
   refreshHealth: () => void;
   /** Roles of the caller (empty while anonymous or before /api/health answers). */
   roles: string[];
+  /** True when `roles` reflects the current credential: anonymous sessions are
+   *  ready immediately, authenticated sessions only after /api/health returns a
+   *  valid identity for the current credential. */
+  rolesReady: boolean;
   memberId: string | null;
   isAdmin: boolean;
   /** Planner or admin: may manage tasks, nodes and proposals. */
@@ -439,6 +443,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const currentHealthLoading = connected ? healthLoading : false;
   const currentHealthError = connected ? healthError : null;
   const roles = useMemo(() => healthRoles(currentHealth), [currentHealth]);
+  /* An authenticated caller's roles are unknown until /api/health resolves;
+     role-gated reads must wait instead of treating [] as "not verifier-only". */
+  const rolesReady = !connected || currentHealth !== null;
 
   const value = useMemo<SessionValue>(() => {
     const isAdmin = isHealthAdmin(currentHealth);
@@ -455,6 +462,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       healthError: currentHealthError,
       refreshHealth,
       roles,
+      rolesReady,
       memberId: currentHealth?.member_id ?? null,
       isAdmin,
       isPlanner: isAdmin || roles.includes('planner'),
@@ -477,6 +485,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     currentHealthError,
     refreshHealth,
     roles,
+    rolesReady,
     setToken,
     signOutGithub,
     githubLogoutFailed,

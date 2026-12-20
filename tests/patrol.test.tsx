@@ -219,6 +219,38 @@ describe('PatrolPage · queue rendering', () => {
 });
 
 describe('PatrolPage · role boundaries', () => {
+  it('waits for /api/health before firing verifier-only-gated reads', async () => {
+    writeStoredToken('tok-verifier');
+    let resolveHealth!: (response: Response) => void;
+    const pendingHealth = new Promise<Response>((resolve) => {
+      resolveHealth = resolve;
+    });
+    const calls: string[] = [];
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost');
+      calls.push(url.pathname + url.search);
+      if (url.pathname === '/api/web/bootstrap') {
+        return json({ github_enabled: false, tokenless_workbench: false });
+      }
+      if (url.pathname === '/api/health') return pendingHealth;
+      if (url.pathname.startsWith('/api/patrol/')) return json([]);
+      return json({});
+    }));
+
+    renderPatrol();
+    await waitFor(() => expect(calls).toContain('/api/health'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls.some((path) => path.startsWith('/api/patrol/'))).toBe(false);
+
+    resolveHealth(json({ ok: true, role: 'verifier', roles: ['verifier'], member_id: 'vera' }));
+    expect(await screen.findByText(/不对验证者专属凭据开放/)).toBeInTheDocument();
+    expect(calls.some((path) => path.startsWith('/api/patrol/'))).toBe(false);
+  });
+
   it('shows a role notice and fires no queue queries for verifier-only credentials', async () => {
     // #99 review round 2: the Host answers 403 to verifier-only reads, so the
     // page must show a clean role notice instead of firing doomed requests.
