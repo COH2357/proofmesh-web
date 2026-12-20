@@ -13,6 +13,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { Badge, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { useQuery } from '@/core/hooks';
 import { useJoinPolicy } from '@/features/join/useJoinPolicy';
+import { withBase } from '@/core/base';
 import { useSession } from '@/core/session';
 import { formatTimestamp, hasVerifierRole } from './utils';
 
@@ -36,10 +37,12 @@ function inviteStatus(invite: InviteRecord): { label: string; tone: 'flesh' | 'p
 function inviteFullUrl(created: CreateInviteResult): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   if (created.url) {
-    return /^https?:\/\//i.test(created.url) ? created.url : `${origin}${created.url}`;
+    return /^https?:\/\//i.test(created.url)
+      ? created.url
+      : `${origin}${withBase(created.url)}`;
   }
   const query = new URLSearchParams({ code: created.code, scope: created.role });
-  return `${origin}/join#invite?${query.toString()}`;
+  return `${origin}${withBase('/join')}#invite?${query.toString()}`;
 }
 
 export function AccessTab() {
@@ -422,7 +425,7 @@ export function AccessTab() {
         {policy.open && (
           <div className="cluster">
             普通成员使用 GitHub 直接加入，只有 Planner 需要高级邀请。
-            <CopyButton text={`${window.location.origin}/join#invite`} label="普通链接" />
+            <CopyButton text={`${window.location.origin}${withBase('/join')}#invite`} label="普通链接" />
           </div>
         )}
         <form className="stack" onSubmit={(event) => void handleCreateInvite(event)}>

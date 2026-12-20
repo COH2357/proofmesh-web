@@ -24,6 +24,7 @@ import { ApiClient, ApiError } from '@/api/client';
 import { TOKEN_LIFETIME_MS, POLL_INTERVAL_MS, apiBase, injectedConfig, tokenStorageKey } from '@/api/config';
 import { commands, isAdminPath, isSessionProbePath, reads, type Reader } from '@/api/endpoints';
 import type { BootstrapResponse, HostHealth } from '@/api/types';
+import { withBase } from './base';
 import { useQuery } from './hooks';
 
 export interface SessionValue {
@@ -141,39 +142,6 @@ export function githubBindingState(
   return bootstrap.github_username ? 'unbound' : 'anonymous';
 }
 
-function isBootstrapPayload(value: unknown): value is Partial<BootstrapResponse> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  if (typeof record.github_enabled !== 'boolean') return false;
-  if (
-    'github_username' in record
-    && record.github_username !== null
-    && typeof record.github_username !== 'string'
-  ) {
-    return false;
-  }
-  if ('github_bound' in record && typeof record.github_bound !== 'boolean') return false;
-  if (
-    'installer_origin' in record
-    && record.installer_origin !== null
-    && typeof record.installer_origin !== 'string'
-  ) {
-    return false;
-  }
-  for (const field of ['tokenless_workbench', 'remote_verifier', 'metacognition'] as const) {
-    if (field in record && typeof record[field] !== 'boolean') return false;
-  }
-  if (
-    'version' in record
-    && record.version !== null
-    && record.version !== undefined
-    && typeof record.version !== 'string'
-  ) {
-    return false;
-  }
-  return true;
-}
-
 export async function resolveBootstrap(client: ApiClient, useInjected = true): Promise<BootstrapResponse> {
   const injected = injectedConfig().bootstrap;
   if (useInjected && injected) return { ...BOOTSTRAP_DEFAULTS, ...injected };
@@ -181,8 +149,7 @@ export async function resolveBootstrap(client: ApiClient, useInjected = true): P
     get: (path, options) => client.get(path, { ...options, noCache: true }),
   };
   try {
-    const payload: unknown = await reads.bootstrap(fresh);
-    if (isBootstrapPayload(payload)) return { ...BOOTSTRAP_DEFAULTS, ...payload };
+    return { ...BOOTSTRAP_DEFAULTS, ...(await reads.bootstrap(fresh)) };
   } catch {
     /* The Host does not serve /api/web/bootstrap to this caller: probe instead. */
   }
@@ -367,7 +334,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         : prev,
     );
     client.invalidate();
-    location.assign('/');
+    location.assign(withBase('/'));
   }, [client]);
 
   const connected = Boolean(bootstrap.github_bound || token);
