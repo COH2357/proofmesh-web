@@ -11,6 +11,7 @@ import { commands, mcpToolResult, reads } from '@/api/endpoints';
 import type { ProposalRow, TaskDetail, TaskListItem } from '@/api/types';
 import { CopyButton } from '@/components/CopyButton';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { HealthRecoveryCard } from '@/components/HealthRecoveryCard';
 import { Badge, LeanCode, SubTabs, TabFallback, subTabPanelProps, type SubTab } from '@/components/ui';
 import { formatInteger } from '@/core/format';
 import { useQuery } from '@/core/hooks';
@@ -233,6 +234,21 @@ export function WorkbenchPage() {
           <h1>证明工作台</h1>
         </div>
         <WorkbenchAuthGate />
+      </div>
+    );
+  }
+
+  if (session.connected && !session.rolesReady) {
+    return (
+      <div className="workbench stack">
+        <div className="page-head">
+          <h1>证明工作台</h1>
+        </div>
+        {session.healthError ? (
+          <HealthRecoveryCard />
+        ) : (
+          <div className="card skeleton-card" aria-busy="true" />
+        )}
       </div>
     );
   }

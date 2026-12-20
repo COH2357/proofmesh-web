@@ -145,6 +145,39 @@ export function githubBindingState(
   return bootstrap.github_username ? 'unbound' : 'anonymous';
 }
 
+function isBootstrapPayload(value: unknown): value is Partial<BootstrapResponse> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  if (typeof record.github_enabled !== 'boolean') return false;
+  if (
+    'github_username' in record
+    && record.github_username !== null
+    && typeof record.github_username !== 'string'
+  ) {
+    return false;
+  }
+  if ('github_bound' in record && typeof record.github_bound !== 'boolean') return false;
+  if (
+    'installer_origin' in record
+    && record.installer_origin !== null
+    && typeof record.installer_origin !== 'string'
+  ) {
+    return false;
+  }
+  for (const field of ['tokenless_workbench', 'remote_verifier', 'metacognition'] as const) {
+    if (field in record && typeof record[field] !== 'boolean') return false;
+  }
+  if (
+    'version' in record
+    && record.version !== null
+    && record.version !== undefined
+    && typeof record.version !== 'string'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export async function resolveBootstrap(client: ApiClient, useInjected = true): Promise<BootstrapResponse> {
   const injected = injectedConfig().bootstrap;
   if (useInjected && injected) return { ...BOOTSTRAP_DEFAULTS, ...injected };
@@ -152,7 +185,8 @@ export async function resolveBootstrap(client: ApiClient, useInjected = true): P
     get: (path, options) => client.get(path, { ...options, noCache: true }),
   };
   try {
-    return { ...BOOTSTRAP_DEFAULTS, ...(await reads.bootstrap(fresh)) };
+    const payload: unknown = await reads.bootstrap(fresh);
+    if (isBootstrapPayload(payload)) return { ...BOOTSTRAP_DEFAULTS, ...payload };
   } catch {
     /* The Host does not serve /api/web/bootstrap to this caller: probe instead. */
   }
@@ -343,20 +377,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const connected = Boolean(bootstrap.github_bound || token);
   connectedRef.current = connected;
 
+  const healthQueryKey = `health:${connected ? 'auth' : 'anon'}:${authEpoch}`;
+  /** Key of the latest settled health probe, used to hide a previous
+   *  credential's health payload/error during the first render after a switch. */
+  const healthResolvedKeyRef = useRef<string | null>(null);
   const {
     data: health,
     loading: healthLoading,
     error: healthError,
     refresh: reloadHealth,
   } = useQuery<HostHealth>({
-    key: `health:${connected ? 'auth' : 'anon'}:${authEpoch}`,
+    key: healthQueryKey,
     enabled: connected,
     interval: POLL_INTERVAL_MS,
     fetcher: async (signal) => {
+      const requestKey = healthQueryKey;
       const epoch = healthEpochRef.current;
       const wasAdmin403Reload = admin403InFlightRef.current;
       try {
         const resolved = await reads.health(client, signal, HEALTH_TIMEOUT_MS);
+        if (!signal.aborted) healthResolvedKeyRef.current = requestKey;
         if (!signal.aborted && epoch === healthEpochRef.current) {
           admin403InFlightRef.current = false;
           setHealthInvalidated(false);
@@ -368,6 +408,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
         return resolved;
       } catch (error) {
+        if (!signal.aborted) healthResolvedKeyRef.current = requestKey;
         if (!signal.aborted && epoch === healthEpochRef.current) {
           admin403InFlightRef.current = false;
         }
@@ -435,13 +476,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
   unauthorizedHandlerRef.current = handleUnauthorized;
 
+  const healthMatchesKey = healthResolvedKeyRef.current === healthQueryKey;
+  const boundHealth = connected && healthMatchesKey ? health : null;
+  const boundHealthError = connected && healthMatchesKey ? healthError : null;
+  const boundHealthLoading = connected ? (healthMatchesKey ? healthLoading : true) : false;
   const healthAuthFailed =
-    healthError instanceof ApiError && (healthError.status === 401 || healthError.status === 403);
+    boundHealthError instanceof ApiError
+    && (boundHealthError.status === 401 || boundHealthError.status === 403);
   // An auth-failed or invalidated health probe must never keep serving the
   // previous identity as if the session or admin role were still valid.
-  const currentHealth = connected && !healthAuthFailed && !healthInvalidated ? health : null;
-  const currentHealthLoading = connected ? healthLoading : false;
-  const currentHealthError = connected ? healthError : null;
+  const currentHealth = connected && !healthAuthFailed && !healthInvalidated ? boundHealth : null;
+  const currentHealthLoading = boundHealthLoading;
+  const currentHealthError = boundHealthError;
   const roles = useMemo(() => healthRoles(currentHealth), [currentHealth]);
   /* An authenticated caller's roles are unknown until /api/health resolves;
      role-gated reads must wait instead of treating [] as "not verifier-only". */
