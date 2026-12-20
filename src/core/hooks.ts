@@ -64,7 +64,7 @@ export function useQuery<T>({
   // render after a key change never exposes the previous key's data even
   // before this effect commits.
   useEffect(() => {
-    setState(cleanState(key, initialRef.current));
+    setState((prev) => (prev.key === key ? prev : cleanState(key, initialRef.current)));
   }, [key]);
 
   useEffect(() => {
@@ -88,14 +88,14 @@ export function useQuery<T>({
       try {
         const data = await fetcherRef.current(signal);
         // A fetcher can still settle after cancellation if it ignores the signal.
-        if (signal.aborted) return;
+        if (signal.aborted || keyRef.current !== requestKey) return;
         setState((prev) =>
           prev.key === requestKey
             ? { key: requestKey, data, error: null, loading: false, updatedAt: performance.now() }
             : prev,
         );
       } catch (error) {
-        if (signal.aborted) return;
+        if (signal.aborted || keyRef.current !== requestKey) return;
         if (error instanceof DOMException && error.name === 'AbortError') return;
         setState((prev) =>
           prev.key === requestKey
@@ -136,9 +136,10 @@ export function useQuery<T>({
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
   const mutate = useCallback((updater: T | ((current: T | null) => T)) => {
+    if (key === null) return;
     setState((prev) => {
-      const currentKey = keyRef.current;
-      const base = prev.key === currentKey ? prev : cleanState(currentKey, initialRef.current);
+      if (keyRef.current !== key) return prev;
+      const base = prev.key === key ? prev : cleanState(key, initialRef.current);
       return {
         ...base,
         data:
@@ -147,7 +148,7 @@ export function useQuery<T>({
             : updater,
       };
     });
-  }, []);
+  }, [key]);
 
   const visible = state.key === key ? state : cleanState(key, initialData);
   return {
