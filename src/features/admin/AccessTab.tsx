@@ -34,12 +34,28 @@ function inviteStatus(invite: InviteRecord): { label: string; tone: 'flesh' | 'p
   return { label: '有效', tone: 'flesh' };
 }
 
-function inviteFullUrl(created: CreateInviteResult): string {
+/** Safe absolute URL (http/https without embedded credentials). */
+function safeAbsoluteUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (url.username || url.password) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function inviteFullUrl(created: CreateInviteResult): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  if (created.url) {
-    return /^https?:\/\//i.test(created.url)
-      ? created.url
-      : `${origin}${withBase(created.url)}`;
+  const raw = created.url?.trim();
+  if (raw) {
+    if (/^https?:\/\//i.test(raw)) {
+      const safe = safeAbsoluteUrl(raw);
+      if (safe) return safe;
+    } else if (raw.startsWith('/') && !raw.startsWith('//')) {
+      return `${origin}${withBase(raw)}`;
+    }
   }
   const query = new URLSearchParams({ code: created.code, scope: created.role });
   return `${origin}${withBase('/join')}#invite?${query.toString()}`;

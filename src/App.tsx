@@ -27,7 +27,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router-dom';
-import { basePath } from '@/core/base';
+import { basePath, relocateBareAuthCallback } from '@/core/base';
 import { useSiteNotices } from '@/core/notices';
 import { SessionProvider, useSession } from '@/core/session';
 import { SiteHeader } from '@/components/SiteHeader';
@@ -190,6 +190,7 @@ function SessionLayout() {
 }
 
 export default function App() {
+  relocateBareAuthCallback();
   return (
     <BrowserRouter basename={basePath() || '/'} useTransitions={false}>
       <Routes>
