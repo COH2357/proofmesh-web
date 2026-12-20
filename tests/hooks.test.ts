@@ -1,4 +1,5 @@
-import { act, fireEvent, renderHook } from '@testing-library/react';
+import { createElement } from 'react';
+import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useQuery } from '../src/core/hooks';
 
@@ -91,6 +92,39 @@ describe('useQuery', () => {
       pending.resolve('late notices');
     });
     expect(result.current).toBe(lastRender);
+  });
+
+  it('never exposes the previous key payload on the first render after a key change', async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const fetcher = vi.fn<(signal: AbortSignal) => Promise<string>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const seen: Array<string | null> = [];
+
+    function Probe({ queryKey }: { queryKey: string }) {
+      const { data } = useQuery({ key: queryKey, fetcher });
+      seen.push(data);
+      return null;
+    }
+
+    const { rerender } = render(createElement(Probe, { queryKey: 'task-a' }));
+    await act(async () => {
+      first.resolve('task A payload');
+    });
+    expect(seen[seen.length - 1]).toBe('task A payload');
+
+    seen.length = 0;
+    await act(async () => {
+      rerender(createElement(Probe, { queryKey: 'task-b' }));
+    });
+    expect(seen[0]).toBeNull();
+    expect(seen).not.toContain('task A payload');
+
+    await act(async () => {
+      second.resolve('task B payload');
+    });
+    expect(seen[seen.length - 1]).toBe('task B payload');
   });
 
   it('does not let an interval poll abort a request before its timeout error surfaces', async () => {
