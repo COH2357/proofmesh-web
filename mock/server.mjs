@@ -66,6 +66,16 @@ const MOCK_ACCOUNT_CREDITS = process.env.MOCK_ACCOUNT_CREDITS !== '0';
 const MOCK_TOOLKIT = process.env.MOCK_TOOLKIT !== '0';
 const MOCK_MAINTENANCE = process.env.MOCK_MAINTENANCE === '1';
 const MOCK_PLANNER_CAN_CREATE_TASKS = process.env.MOCK_PLANNER_CAN_CREATE_TASKS !== '0';
+/* Capability manifest of the deployed v4.1 Host (`/api/web/bootstrap.capabilities`).
+ * `patrol` and `toolkit` were retired in Cutover-4C Slice 1 (migration 0027); the
+ * console hides those surfaces only when the manifest says so, so the mock has to
+ * publish it as well. The retired /api/patrol/* and /api/toolkit/* fixtures stay
+ * served for the contract tests and for older clients that ignore the manifest. */
+const MOCK_CAPABILITIES = [
+  'admin-control', 'agents', 'health', 'live', 'mcp', 'metrics', 'notices', 'planner',
+  'projects', 'reflux-congestion', 'runtime', 'sync-health', 'task-breaker', 'tasks',
+  'tiers', 'verifiers',
+];
 
 const STARTED = Math.floor(Date.now() / 1000);
 const HOST_STARTED_AT = STARTED - 5 * 3600 - 17 * 60;
@@ -856,13 +866,9 @@ function scheduleView() {
   return generation === 0 ? { generation: 0, mode: 'normal', task_id: null, deadline: null } : { generation, mode, task_id, deadline, body, starts_at, expires_at };
 }
 
-/* The live snapshot is always the anonymous/public shape for workers (no hardware keys,
- * HW-4 red line); task tags are stripped for anonymous and verifier-only viewers. */
-function clusterSnapshot(me) {
-  const publicView = !me || isVerifierOnly(me);
-  const tasks = STATE.tasks.map((task) => taskRow(task, { publicView }));
+function mockLeaderboardMembers() {
   const members = ['ada', 'bob', 'lin', 'vera', 'chen', 'dana', 'eli', 'fay', 'gus', 'hana', 'ivan', 'jo'];
-  const memberRows = members.map((member, index) => ({
+  return members.map((member, index) => ({
     online: index < 8,
     member,
     total_score: 320 - index * 17,
@@ -876,6 +882,14 @@ function clusterSnapshot(me) {
     research_self_reported_tokens: 120000 - index * 4200,
     self_reported_tokens: 2440000 - index * 90000,
   }));
+}
+
+/* The live snapshot is always the anonymous/public shape for workers (no hardware keys,
+ * HW-4 red line); task tags are stripped for anonymous and verifier-only viewers. */
+function clusterSnapshot(me) {
+  const publicView = !me || isVerifierOnly(me);
+  const tasks = STATE.tasks.map((task) => taskRow(task, { publicView }));
+  const memberRows = mockLeaderboardMembers();
   const workers = [
     { status: 'ONLINE', worker_id: 'worker-01', member_id: 'vera', backend: 'mock', worker_version: '3.0.0', update_available: false, trusted: true, only_own: false, active_jobs: 1, max_concurrency: 4, jobs_completed: 120, jobs_failed: 3, avg_compile_ms: 940, module_count: 3, l2_module_count: 2, cached_overlays: ['Mathlib.Tactic', 'ProofMesh.Shared'], cached_overlay_count: 3 },
     { status: 'ONLINE', worker_id: 'worker-02', member_id: 'chen', backend: 'lean', worker_version: '2.14.0', update_available: true, trusted: false, only_own: true, active_jobs: 0, max_concurrency: 2, jobs_completed: 41, jobs_failed: 6, avg_compile_ms: 2100, module_count: 1, l2_module_count: 1, cached_overlays: [], cached_overlay_count: 0 },
@@ -936,8 +950,8 @@ function clusterSnapshot(me) {
     runtime: { version: MOCK_VERSION, server_time: now(), host_started_at: HOST_STARTED_AT, backend: 'mock', verify_runs_total: 128, verify_runs_passed: 121, verify_pass_rate_pct: 94.5, total_compile_seconds: 4321, total_active_minutes: 5120 },
     tokens: { self_reported_input: 1840000, self_reported_output: 604000, self_reported_exploration: 124000, self_reported_total: 2568000 },
     leaderboards: {
-      members: memberRows,
-      verifiers: workers,
+      members: publicView ? [] : memberRows,
+      verifiers: publicView ? [] : workers,
       models,
       harnesses,
       scoring_formula: 'score = 4×verified_leaves + 2×accepted_decompositions + assisted_handoffs + 0.001×research_events',
@@ -1267,6 +1281,8 @@ function getBootstrap(ctx) {
     metacognition: true,
     admin_credential_configured: MOCK_ADMIN_CREDENTIAL_CONFIGURED,
     version: MOCK_VERSION,
+    capabilities: MOCK_CAPABILITIES,
+    project_api: 'v4',
     model_catalog: { tiers: MODEL_TIERS.tiers, sources: MODEL_TIERS.sources, labels: MODEL_TIERS.labels, descriptions: MODEL_TIERS.descriptions },
     client_adapters: null,
   });
@@ -1418,7 +1434,10 @@ function getLeaderboard(ctx) {
   return send(ctx, 200, {
     tasks_total: snapshot.outcomes.tasks_total,
     tasks_merged: snapshot.outcomes.tasks_merged,
-    members: snapshot.leaderboards.members,
+    // This dedicated route is authorized by requireTasksRead, which explicitly
+    // permits anonymous reads in MOCK_TOKENLESS_WORKBENCH mode. Do not derive
+    // its rows from the public snapshot: clusterSnapshot(null) must stay scrubbed.
+    members: ctx.me ? snapshot.leaderboards.members : mockLeaderboardMembers(),
     totals: snapshot.tokens,
     scoring_formula: snapshot.leaderboards.scoring_formula,
   });
@@ -2008,9 +2027,10 @@ function getMerged(ctx) {
 function getCredits(ctx) {
   requireTasksRead(ctx);
   requireTask(ctx.params[0]);
-  const snapshot = clusterSnapshot(ctx.me);
+  // Credits are an explicit public attribution surface. Keep the public cluster
+  // snapshot's member redaction intact while returning the mock contributors here.
   return send(ctx, 200, {
-    members: snapshot.leaderboards.members.slice(0, 5),
+    members: mockLeaderboardMembers().slice(0, 5),
     attribution_markdown: '# 贡献鸣谢\n\n- ada · 17 个叶子\n- bob · 12 个叶子\n- lin · 9 个叶子',
   });
 }
@@ -2713,20 +2733,6 @@ function getHealthEvents(ctx) {
   return send(ctx, 200, { events });
 }
 
-function promoteGithubVerifier(ctx) {
-  const me = requireAdmin(ctx);
-  const { github_id, member_id, expected_roles } = ctx.body;
-  const member = STATE.github.members.find((row) => row.github_id === github_id && row.member_id === member_id);
-  if (!member) fail(404, 'unknown member');
-  const roles = JSON.parse(member.roles);
-  if (!roles.includes('draft_verifier') || JSON.stringify(roles) !== JSON.stringify(expected_roles)) {
-    fail(409, 'refresh the draft verifier membership');
-  }
-  member.roles = JSON.stringify(roles.map((role) => role === 'draft_verifier' ? 'trusted_verifier' : role));
-  STATE.github.audit.unshift({ at: now(), actor: me.member_id || 'admin', action: 'promote_verifier', github_id, member_id });
-  return send(ctx, 200, { promoted_devices: 0 });
-}
-
 function postGithub(ctx) {
   const me = requireAdmin(ctx);
   const body = ctx.body;
@@ -3402,7 +3408,6 @@ const ROUTES = [
      does not answer 405 where the real Host answers 404. */
   ['GET', /^\/api\/admin\/github$/, () => fail(404, 'not found')],
   ['POST', /^\/api\/admin\/github$/, postGithub],
-  ['POST', /^\/api\/admin\/github\/promote-verifier$/, promoteGithubVerifier],
   ['POST', /^\/api\/admin\/explorations\/(\d+)\/candidates\/(\d+)\/adopt$/, postAdopt],
   ['GET', /^\/api\/admin\/goldbach$/, getGoldbachPlan],
   ['GET', /^\/api\/admin\/goldbach\/catalogue$/, getCatalogue],

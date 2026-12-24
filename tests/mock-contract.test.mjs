@@ -17,6 +17,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const suiteCleanups = [];
 let base;
 let legacyBase;
+let tokenlessBase;
 
 function startMockServer(extraEnv = {}, registerCleanup = (stop) => suiteCleanups.push(stop)) {
   const proc = fork(resolve(ROOT, 'mock/server.mjs'), ['--port', '0'], {
@@ -76,7 +77,11 @@ async function post(path, body, token = 'dev-admin') {
 }
 
 before(async () => {
-  [base, legacyBase] = await Promise.all([startMockServer(), startMockServer({ MOCK_LEGACY_HEALTH: '1' })]);
+  [base, legacyBase, tokenlessBase] = await Promise.all([
+    startMockServer(),
+    startMockServer({ MOCK_LEGACY_HEALTH: '1' }),
+    startMockServer({ MOCK_TOKENLESS_WORKBENCH: '1' }),
+  ]);
 });
 
 after(async () => {
@@ -95,6 +100,55 @@ it('reports a mock child exiting before it publishes its port', async (t) => {
 });
 
 describe('bootstrap & public reads', () => {
+  it('keeps public snapshots scrubbed while tokenless workbench rankings return member rows', async () => {
+    const publicSnapshot = await fetch(`${tokenlessBase}/api/cluster/live`);
+    assert.equal(publicSnapshot.status, 200);
+    const publicBody = await publicSnapshot.json();
+    assert.deepEqual(publicBody.leaderboards.members, []);
+    assert.deepEqual(publicBody.leaderboards.verifiers, []);
+
+    const explicitPublicSnapshot = await fetch(`${tokenlessBase}/api/cluster/live?public=1&omit=tasks_summary`);
+    assert.equal(explicitPublicSnapshot.status, 200);
+    const explicitPublicBody = await explicitPublicSnapshot.json();
+    assert.deepEqual(explicitPublicBody.leaderboards.members, []);
+    assert.deepEqual(explicitPublicBody.leaderboards.verifiers, []);
+
+    const anonymousCreditsResponse = await fetch(`${tokenlessBase}/api/tasks/L-task-001/credits`);
+    assert.equal(anonymousCreditsResponse.status, 200);
+    const anonymousCredits = await anonymousCreditsResponse.json();
+    assert.equal(anonymousCredits.members.length, 5);
+    const authenticatedCreditsResponse = await fetch(`${tokenlessBase}/api/tasks/L-task-001/credits`, {
+      headers: { Authorization: 'Bearer dev-prover' },
+    });
+    assert.equal(authenticatedCreditsResponse.status, 200);
+    const authenticatedCredits = await authenticatedCreditsResponse.json();
+    assert.deepEqual(anonymousCredits, authenticatedCredits);
+
+    const anonymousBoard = await fetch(`${tokenlessBase}/api/leaderboard`);
+    assert.equal(anonymousBoard.status, 200);
+    const anonymousBody = await anonymousBoard.json();
+    assert.ok(anonymousBody.members.length > 0);
+    assert.equal(anonymousBody.members[0].member, 'ada');
+
+    const authenticatedSnapshot = await fetch(`${tokenlessBase}/api/cluster/live`, {
+      headers: { Authorization: 'Bearer dev-prover' },
+    });
+    assert.ok((await authenticatedSnapshot.json()).leaderboards.members.length > 0);
+    const authenticatedBoard = await fetch(`${tokenlessBase}/api/leaderboard`, {
+      headers: { Authorization: 'Bearer dev-prover' },
+    });
+    assert.ok((await authenticatedBoard.json()).members.length > 0);
+
+    const invalid = await fetch(`${tokenlessBase}/api/leaderboard`, {
+      headers: { Authorization: 'Bearer not-a-valid-token' },
+    });
+    assert.equal(invalid.status, 401);
+    assert.equal((await invalid.json()).error, 'invalid or revoked bearer token');
+
+    const disabled = await fetch(`${base}/api/leaderboard`);
+    assert.equal(disabled.status, 401);
+  });
+
   it('exposes the deployment flags the console needs', async () => {
     const { body } = await get('/api/web/bootstrap', null);
     for (const key of [
@@ -111,6 +165,11 @@ describe('bootstrap & public reads', () => {
     }
     assert.equal(typeof body.remote_verifier, 'boolean');
     assert.ok(body.model_catalog?.tiers?.S?.models?.length);
+    // Capability manifest mirrors the deployed v4.1 Host: retired surfaces stay hidden.
+    assert.ok(Array.isArray(body.capabilities), 'missing capabilities manifest');
+    assert.ok(body.capabilities.includes('projects') && body.capabilities.includes('live'));
+    assert.ok(!body.capabilities.includes('patrol'), 'patrol was retired in migration 0027');
+    assert.ok(!body.capabilities.includes('toolkit'), 'toolkit was retired in migration 0027');
   });
 
   it('serves the cluster snapshot with the fields renderLive reads', async () => {
@@ -119,7 +178,13 @@ describe('bootstrap & public reads', () => {
       assert.ok(key in body, `missing ${key}`);
     }
     assert.ok(body.online.role_counts.planner >= 0);
-    assert.ok(body.leaderboards.members[0].self_reported_tokens >= 0);
+    assert.deepEqual(body.leaderboards.members, []);
+    assert.ok(body.leaderboards.models.length > 0);
+    assert.ok(body.leaderboards.harnesses.length > 0);
+    const member = await get('/api/cluster/live?omit=tasks_summary', 'dev-prover');
+    assert.ok(member.body.leaderboards.members[0].self_reported_tokens >= 0);
+    const shared = await get('/api/cluster/live?public=1&omit=tasks_summary', null);
+    assert.deepEqual(shared.body.leaderboards.members, []);
     assert.ok(body.tasks_summary[0].task_id);
     assert.ok(Array.isArray(body.model_tiers_summary.sources));
   });
@@ -304,6 +369,7 @@ describe('workbench reads', () => {
     assert.ok(merged.body.merged_source.includes('theorem') || merged.body.merged_source.includes('lemma'));
     const credits = await get('/api/tasks/L-task-001/credits');
     assert.ok(credits.body.attribution_markdown);
+    assert.ok(credits.body.members.length > 0, 'public task credits retain mock acknowledgement members');
     const runs = await get('/api/tasks/L-task-001/verifications');
     assert.ok(Array.isArray(runs.body) && runs.body[0].duration_ms >= 0);
     const queue = await get('/api/dispatch/queue?model_id=gpt-6.2-astra&ready_only=true');
@@ -628,18 +694,19 @@ describe('itemized multi-role contract acceptance (#1)', () => {
     assert.equal((await post('/api/admin/github', { action: 'approve', github_id: 583231, request_id: 'req_7' }, 'dev-admin')).status, 200);
     assert.equal((await post('/api/admin/github', { action: 'start_migration' }, 'dev-admin')).status, 200);
     const overviewAfter = (await get('/api/admin/overview', 'dev-admin')).body;
-    const roles = ['prover', 'draft_verifier'];
-    await post('/api/admin/github', { action: 'roles', github_id: 583231, roles }, 'dev-admin');
-    const promote = { github_id: 583231, member_id: 'octo', expected_roles: roles };
+    // Host does not mount /api/admin/github/promote-verifier (route_matrix 404); mock matches it.
     const path = '/api/admin/github/promote-verifier';
-    assert.equal((await post(path, promote, 'dev-prover')).status, 403);
-    assert.deepEqual((await post(path, promote, 'dev-admin')).body, { promoted_devices: 0 });
-    assert.equal((await post(path, promote, 'dev-admin')).status, 409);
+    assert.equal((await post(path, { github_id: 583231 }, 'dev-prover')).status, 404);
+    assert.equal((await post(path, { github_id: 583231 }, 'dev-admin')).status, 404);
+
+    const roles = ['prover', 'trusted_verifier'];
+    assert.equal((await post('/api/admin/github', { action: 'roles', github_id: 583231, roles }, 'dev-prover')).status, 403);
+    await post('/api/admin/github', { action: 'roles', github_id: 583231, roles }, 'dev-admin');
     // Real Hosts expose no GET /api/admin/github; the report comes from the admin overview.
     assert.equal((await get('/api/admin/github', 'dev-admin')).status, 404);
     const report = (await get('/api/admin/overview', 'dev-admin')).body.github;
-    const promoted = report.members.find((item) => item.github_id === 583231);
-    assert.deepEqual(JSON.parse(promoted.roles), ['prover', 'trusted_verifier']);
+    const updated = report.members.find((item) => item.github_id === 583231);
+    assert.deepEqual(JSON.parse(updated.roles), ['prover', 'trusted_verifier']);
     assert.ok(overviewAfter.github.deadline > Math.floor(Date.now() / 1000));
     assert.ok(overviewAfter.github.members.some((item) => item.github_id === 583231));
   });

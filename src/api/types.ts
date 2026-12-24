@@ -811,6 +811,7 @@ export interface WorkerHardwareFields {
 /** One verifier worker. Carries the raw `worker_id`: member/admin views only. */
 export interface PoolWorker extends WorkerHardwareFields {
   worker_id: string;
+  display_name?: string | null;
   status: string;
   backend?: string;
   member_id?: string | null;
@@ -1025,6 +1026,7 @@ export interface AdminWorker {
   cooldown_until?: UnixSeconds | null;
   cooldown_reason?: string | null;
   member_id?: string | null;
+  display_name?: string | null;
   advanced_admitted?: boolean | null;
   advanced_authorized?: boolean | null;
 }
@@ -1048,9 +1050,9 @@ export interface GithubReport {
   audit: Array<{ at: UnixSeconds; actor: string; action: string; github_id: number; member_id: string }>;
 }
 
-/** `POST /api/admin/github` — approve/reject a binding request, unbind, etc. */
+/** `POST /api/admin/github` — approve/reject binding requests, roles, remove, or start_migration. */
 export interface GithubAdminBody {
-  action: 'approve' | 'reject' | 'unbind' | 'set_roles' | string;
+  action: 'approve' | 'reject' | 'roles' | 'remove' | 'start_migration';
   github_id?: number;
   member_id?: string;
   roles?: string[];
