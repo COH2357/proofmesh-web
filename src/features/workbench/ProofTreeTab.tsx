@@ -1,6 +1,6 @@
 /* Sub-tab 1: Proof Tree with depth <= 4 visual indentation cap (#69) + side NodeInspector. */
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TaskDetail } from '@/api/types';
 import { Badge } from '@/components/ui';
 import { formatInteger } from '@/core/format';
@@ -96,11 +96,20 @@ export function ProofTreeTab({
   const filteringActive = filter !== 'ALL' || query.trim().length > 0;
 
   const visibleNodes = useMemo(() => {
+    if (!filteringActive) {
+      if (!collapsed.size) return flatNodes;
+      // DFS puts every descendant between its parent and the next row at
+      // the same or a shallower depth. Nested folds remain in the set.
+      let foldedDepth = Infinity;
+      return flatNodes.filter(({ depth, node }) => {
+        if (depth > foldedDepth) return false;
+        foldedDepth = collapsed.has(node.node_id) ? depth : Infinity;
+        return true;
+      });
+    }
     const needle = query.trim().toLowerCase();
     return flatNodes.filter((item) => {
-      const { node, ancestorIds } = item;
-      /* Collapse state only applies when not actively filtering/searching. */
-      if (!filteringActive && ancestorIds.some((id) => collapsed.has(id))) return false;
+      const { node } = item;
 
       if (filter === 'PAUSED' && !node.dispatch_paused) return false;
       else if (filter === 'FAILED_HISTORY' && !item.hasFailures) return false;
@@ -132,14 +141,14 @@ export function ProofTreeTab({
     [flatNodes, selectedNodeId],
   );
 
-  const toggleCollapse = (nodeId: string) => {
+  const toggleCollapse = useCallback((nodeId: string) => {
     setCollapsed((current) => {
       const next = new Set(current);
       if (next.has(nodeId)) next.delete(nodeId);
       else next.add(nodeId);
       return next;
     });
-  };
+  }, []);
 
   const parentIds = useMemo(
     () => flatNodes.filter((item) => item.hasChildren).map((item) => item.node.node_id),
@@ -224,84 +233,14 @@ export function ProofTreeTab({
               ) : null}
             </div>
           ) : (
-            <ul className="wb-tree-list" role="list">
-              {visibleNodes.map((item) => {
-                const { node, depth, visualDepth, overflowDepth, hasChildren } = item;
-                const status = nodeStatusMeta(node.status);
-                const selected = selectedItem?.node.node_id === node.node_id;
-                const isCollapsed = collapsed.has(node.node_id);
-
-                return (
-                  <li
-                    key={node.node_id}
-                    className="wb-tree-row"
-                    data-depth={depth}
-                    data-visual-depth={visualDepth}
-                    data-selected={selected ? 'true' : undefined}
-                    style={{ '--tree-indent': visualDepth } as CSSProperties}
-                  >
-                    <div className="wb-tree-item">
-                      {hasChildren && !filteringActive ? (
-                        <button
-                          type="button"
-                          className="wb-tree-caret"
-                          aria-expanded={!isCollapsed}
-                          aria-label={`${isCollapsed ? '展开' : '折叠'} ${node.node_id} 的子节点`}
-                          onClick={() => toggleCollapse(node.node_id)}
-                        >
-                          {isCollapsed ? '▸' : '▾'}
-                        </button>
-                      ) : (
-                        <span className="wb-tree-caret-spacer" aria-hidden="true">
-                          {depth > 0 ? '·' : ''}
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        className="wb-tree-select"
-                        aria-current={selected ? 'true' : undefined}
-                        onClick={() => onSelectNode(node.node_id)}
-                      >
-                        <div className="wb-tree-head">
-                          <span className="wb-mono wb-node-id">{node.node_id}</span>
-                          {overflowDepth > 0 ? (
-                            <span
-                              className="wb-depth-badge"
-                              data-overflow="true"
-                              title={`实际层级 L${depth}（超出第 4 级视觉缩进 +${overflowDepth}）`}
-                            >
-                              <span aria-hidden="true">L{depth} +{overflowDepth}</span>
-                              <span className="sr-only">第 {depth} 级，超出缩进上限 {overflowDepth} 级</span>
-                            </span>
-                          ) : depth > 0 ? (
-                            <span className="wb-depth-badge">L{depth}</span>
-                          ) : null}
-                          <Badge tone={status.tone}>{status.label}</Badge>
-                          {node.dispatch_paused ? <Badge tone="pit">暂停</Badge> : null}
-                          {node.min_tier ? <span className="wb-chip wb-mono">≥{node.min_tier}</span> : null}
-                          {node.preferred_tier ? (
-                            <span className="wb-chip wb-mono">优{node.preferred_tier}</span>
-                          ) : null}
-                          {item.hasFailures ? <Badge tone="muted">有失败记录</Badge> : null}
-                        </div>
-                        <p className="wb-tree-preview wb-mono">{statementFirstLine(node.statement || '')}</p>
-                        {(node.claimed_by || node.planner_guidance) ? (
-                          <div className="wb-tree-foot">
-                            {node.claimed_by ? (
-                              <span className="wb-tree-meta">认领：{node.claimed_by}</span>
-                            ) : null}
-                            {node.planner_guidance ? (
-                              <span className="wb-tree-meta wb-tree-meta-accent">含权威指引</span>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <ProofTreeList
+              items={visibleNodes}
+              selected={selectedItem}
+              collapsed={collapsed}
+              filteringActive={filteringActive}
+              toggleCollapse={toggleCollapse}
+              onSelectNode={onSelectNode}
+            />
           )}
         </section>
 
@@ -324,3 +263,121 @@ export function ProofTreeTab({
     </div>
   );
 }
+
+interface ProofTreeListProps {
+  items: FlatTreeNode[];
+  selected: FlatTreeNode | null;
+  collapsed: Set<string>;
+  filteringActive: boolean;
+  toggleCollapse: (nodeId: string) => void;
+  onSelectNode: (nodeId: string) => void;
+}
+
+const ProofTreeList = memo(function ProofTreeList({
+  items, selected, collapsed, filteringActive, toggleCollapse, onSelectNode,
+}: ProofTreeListProps) {
+  // The router replaces its search-param setter on every selection. Use
+  // the latest committed handler without invalidating all other rows.
+  const selectRef = useRef(onSelectNode);
+  useLayoutEffect(() => { selectRef.current = onSelectNode; }, [onSelectNode]);
+  const select = useCallback((id: string) => selectRef.current(id), []);
+
+  return (
+    <ul className="wb-tree-list" role="list">
+      {items.map((item) => (
+        <ProofTreeRow
+          key={item.node.node_id}
+          item={item}
+          selected={selected === item}
+          expanded={item.hasChildren && !filteringActive ? !collapsed.has(item.node.node_id) : undefined}
+          toggleCollapse={toggleCollapse}
+          onSelectNode={select}
+        />
+      ))}
+    </ul>
+  );
+});
+
+interface ProofTreeRowProps {
+  item: FlatTreeNode;
+  selected: boolean;
+  expanded?: boolean;
+  toggleCollapse: (nodeId: string) => void;
+  onSelectNode: (nodeId: string) => void;
+}
+
+const ProofTreeRow = memo(function ProofTreeRow({
+  item, selected, expanded, toggleCollapse, onSelectNode,
+}: ProofTreeRowProps) {
+  const { node, depth, visualDepth, overflowDepth } = item;
+  const status = nodeStatusMeta(node.status);
+
+  return (
+    <li
+      className="wb-tree-row"
+      data-depth={depth}
+      data-visual-depth={visualDepth}
+      data-selected={selected ? 'true' : undefined}
+      style={{ '--tree-indent': visualDepth } as CSSProperties}
+    >
+      <div className="wb-tree-item">
+        {expanded !== undefined ? (
+          <button
+            type="button"
+            className="wb-tree-caret"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? '折叠' : '展开'} ${node.node_id} 的子节点`}
+            onClick={() => toggleCollapse(node.node_id)}
+          >
+            {expanded ? '▾' : '▸'}
+          </button>
+        ) : (
+          <span className="wb-tree-caret-spacer" aria-hidden="true">
+            {depth > 0 ? '·' : ''}
+          </span>
+        )}
+
+        <button
+          type="button"
+          className="wb-tree-select"
+          aria-current={selected ? 'true' : undefined}
+          onClick={() => onSelectNode(node.node_id)}
+        >
+          <div className="wb-tree-head">
+            <span className="wb-mono wb-node-id">{node.node_id}</span>
+            {overflowDepth > 0 ? (
+              <span
+                className="wb-depth-badge"
+                data-overflow="true"
+                title={`实际层级 L${depth}（超出第 4 级视觉缩进 +${overflowDepth}）`}
+              >
+                <span aria-hidden="true">L{depth} +{overflowDepth}</span>
+                <span className="sr-only">第 {depth} 级，超出缩进上限 {overflowDepth} 级</span>
+              </span>
+            ) : depth > 0 ? (
+              <span className="wb-depth-badge">L{depth}</span>
+            ) : null}
+            <Badge tone={status.tone}>{status.label}</Badge>
+            {node.dispatch_paused ? <Badge tone="pit">暂停</Badge> : null}
+            {node.min_tier ? <span className="wb-chip wb-mono">≥{node.min_tier}</span> : null}
+            {node.preferred_tier ? (
+              <span className="wb-chip wb-mono">优{node.preferred_tier}</span>
+            ) : null}
+            {item.hasFailures ? <Badge tone="muted">有失败记录</Badge> : null}
+          </div>
+          <p className="wb-tree-preview wb-mono">{statementFirstLine(node.statement || '')}</p>
+          {(node.claimed_by || node.planner_guidance) ? (
+            <div className="wb-tree-foot">
+              {node.claimed_by ? (
+                <span className="wb-tree-meta">认领：{node.claimed_by}</span>
+              ) : null}
+              {node.planner_guidance ? (
+                <span className="wb-tree-meta wb-tree-meta-accent">含权威指引</span>
+              ) : null}
+            </div>
+          ) : null}
+        </button>
+      </div>
+    </li>
+  );
+});

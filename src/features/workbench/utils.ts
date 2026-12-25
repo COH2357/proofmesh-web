@@ -8,7 +8,7 @@ import type {
   TaskNotesResponse,
 } from '@/api/types';
 import type { BadgeTone } from '@/components/ui';
-import type { SessionValue } from '@/core/session';
+import type { SessionAccess } from '@/core/session';
 
 /** Upstream #69: visual indentation caps at level 4 so deep trees stay readable. */
 export const MAX_VISUAL_DEPTH = 4;
@@ -21,17 +21,16 @@ export interface FlatTreeNode {
   overflowDepth: number;
   childCount: number;
   hasChildren: boolean;
-  ancestorIds: string[];
 }
 
 /** Matches Host `can_manage_task`: admins, host credential (member_id null), or task owner/co-planners. */
 export function canManageTask(
   task: Pick<TaskDetail, 'owner_planner' | 'co_planners'> | null | undefined,
-  session: Pick<SessionValue, 'isAdmin' | 'isPlanner' | 'memberId' | 'health'>,
+  session: Pick<SessionAccess, 'isAdmin' | 'isPlanner' | 'memberId' | 'hostCredential'>,
 ): boolean {
   if (!task || !session.isPlanner) return false;
   if (session.isAdmin) return true;
-  if (session.health && session.health.member_id === null) return true;
+  if (session.hostCredential) return true;
   if (!task.owner_planner) return true;
   if (!session.memberId) return false;
   return task.owner_planner === session.memberId || (task.co_planners ?? []).includes(session.memberId);
@@ -59,28 +58,38 @@ export function buildFlatTree(nodes: NodeRow[]): FlatTreeNode[] {
   const flat: FlatTreeNode[] = [];
   const visited = new Set<string>();
 
-  const walk = (node: NodeRow, depth: number, ancestors: string[]) => {
-    if (visited.has(node.node_id)) return;
-    visited.add(node.node_id);
-    const children = (childrenMap.get(node.node_id) ?? []).filter((child) => !visited.has(child.node_id));
-    flat.push({
-      node,
-      hasFailures: hasFailureHistory(node),
-      depth,
-      visualDepth: Math.min(depth, MAX_VISUAL_DEPTH),
-      overflowDepth: Math.max(0, depth - MAX_VISUAL_DEPTH),
-      childCount: children.length,
-      hasChildren: children.length > 0,
-      ancestorIds: ancestors,
-    });
-    const nextAncestors = [...ancestors, node.node_id];
-    for (const child of children) walk(child, depth + 1, nextAncestors);
+  // Depth is sufficient to skip a collapsed subtree in preorder. Avoid both
+  // recursive call-stack limits and copying the whole path into every row.
+  const walk = (root: NodeRow) => {
+    const stack = [{ node: root, depth: 0 }];
+    while (stack.length) {
+      const { node, depth } = stack.pop()!;
+      if (visited.has(node.node_id)) continue;
+      visited.add(node.node_id);
+      const children = childrenMap.get(node.node_id) ?? [];
+      let childCount = 0;
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        const child = children[i];
+        if (visited.has(child.node_id)) continue;
+        stack.push({ node: child, depth: depth + 1 });
+        childCount += 1;
+      }
+      flat.push({
+        node,
+        hasFailures: hasFailureHistory(node),
+        depth,
+        visualDepth: Math.min(depth, MAX_VISUAL_DEPTH),
+        overflowDepth: Math.max(0, depth - MAX_VISUAL_DEPTH),
+        childCount,
+        hasChildren: childCount > 0,
+      });
+    }
   };
 
-  for (const root of childrenMap.get(null) ?? []) walk(root, 0, []);
+  for (const root of childrenMap.get(null) ?? []) walk(root);
   /* Safety net for any disconnected cycle in malformed payloads. */
   for (const node of nodes) {
-    if (!visited.has(node.node_id)) walk(node, 0, []);
+    if (!visited.has(node.node_id)) walk(node);
   }
 
   return flat;
