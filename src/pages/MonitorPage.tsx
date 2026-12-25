@@ -5,13 +5,15 @@
  */
 
 import { useEffect, useId, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { hasPatrol } from '@/api/config';
 import { errorMessage } from '@/api/client';
 import { POLL_INTERVAL_MS } from '@/api/config';
 import type { LiveSnapshot } from '@/api/live';
 import { SubTabs, subTabPanelProps } from '@/components/ui';
 import { formatClock } from '@/core/format';
 import { useLiveSnapshot } from '@/core/live';
+import { useSession } from '@/core/session';
 import { LeaderboardTab } from '@/features/monitor/LeaderboardTab';
 import { ModelsTab } from '@/features/monitor/ModelsTab';
 import { OverviewTab, alertLabel, taskStatusCounts } from '@/features/monitor/OverviewTab';
@@ -31,6 +33,7 @@ const liveViews = {
 export function MonitorPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabsId = useId();
+  const { bootstrap } = useSession();
 
   const activeTab = parseMonitorTab(searchParams.get('tab'));
   const visitedTabs = useRef(new Set<MonitorTab>());
@@ -78,7 +81,14 @@ export function MonitorPage() {
     <div className="monitor">
       <div className="page-head">
         <h1>集群监控</h1>
-        <SyncStatus snapshot={data} failed={Boolean(error)} onRetry={refresh} />
+        <div className="page-head-actions">
+          {hasPatrol(bootstrap) ? (
+            <Link className="button button-small button-quiet" to="/patrol">
+              成果巡检
+            </Link>
+          ) : null}
+          <SyncStatus snapshot={data} failed={Boolean(error)} onRetry={refresh} />
+        </div>
       </div>
 
       {data?.maintenance ? (
@@ -161,12 +171,15 @@ function SyncStatus({
     );
   }
   return (
-    <p className="sync-status" data-state={failed ? 'stale' : 'live'} role="status">
+    <p className="sync-status" data-state={failed ? 'stale' : 'live'}>
       <span className="pulse" aria-hidden="true" />
-      {failed ? '刷新失败，显示上次数据' : '实时'}
-      <span className="dot-sep" aria-hidden="true">·</span>
+      <span role="status" aria-live="polite">
+        {failed ? '刷新失败，显示上次数据' : '实时'}
+      </span>
+      <span aria-hidden="true" className="dot-sep">·</span>
       <span>更新于 {formatClock(snapshot.runtime?.server_time, true)}</span>
-      <span className="dot-sep" aria-hidden="true">·</span>每 {POLL_INTERVAL_MS / 1000} 秒刷新
+      <span aria-hidden="true" className="dot-sep">·</span>
+      <span>每 {POLL_INTERVAL_MS / 1000} 秒刷新</span>
       {failed ? (
         <button type="button" className="text-button" onClick={onRetry}>
           重试

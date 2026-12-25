@@ -1,14 +1,13 @@
 /* Site header: brand, page links, sign-in control and theme switch. */
 
 import { useState, type FormEvent } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import { hasPatrol, projectApi } from '@/api/config';
+import { Link, useLocation } from 'react-router-dom';
+import { projectApi } from '@/api/config';
 import { paths } from '@/api/endpoints';
 import { SITE } from '@/config/site';
 import { githubBindingState, useSession } from '@/core/session';
 import { useSlidingIndicator } from '@/core/useSlidingIndicator';
 import { WelcomeLink } from '@/features/welcome/WelcomeBanner';
-import { PARITY_LAB_NAV_LABEL, PARITY_LAB_PROJECT_ID } from '@/features/research/parityLab';
 import { useTheme } from '@/core/theme';
 import { GithubMark, MoonIcon, ProofMeshMark, SunIcon } from './icons';
 import { GithubAvatar } from './GithubAvatar';
@@ -28,14 +27,36 @@ function prefetchRoute(to: string): void {
   if (load) void load().catch(() => undefined);
 }
 
-export function SiteHeader() {
+export function BellIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+      <path d="M10 21h4" />
+    </svg>
+  );
+}
+
+export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
   const { isAdmin, bootstrap } = useSession();
   const showProjects = projectApi(bootstrap) !== 'disabled';
-  const showPatrol = hasPatrol(bootstrap);
   const location = useLocation();
-  const navRef = useSlidingIndicator<HTMLElement>(
-    `${location.pathname}:${isAdmin ? 1 : 0}:${showProjects}:${showPatrol}`,
-  );
+  const navRef = useSlidingIndicator<HTMLElement>(`${location.pathname}:${showProjects}:${isAdmin ? 1 : 0}`);
+  const matches = (base: string, exact = false) =>
+    exact
+      ? location.pathname === base
+      : location.pathname === base || location.pathname.startsWith(`${base}/`);
+  const monitorSection = matches('/monitor') || matches('/patrol');
 
   return (
     <header className="site-header">
@@ -43,48 +64,23 @@ export function SiteHeader() {
         <ProofMeshMark size={26} className="brand-mark" />
         <span>ProofMesh</span>
       </Link>
-      <nav ref={navRef} className="site-nav sliding-tabs" aria-label="主导航">
-        <span className="sliding-indicator" aria-hidden="true" />
-        <NavLink to="/" end>
-          首页
-        </NavLink>
-        <NavLink to="/monitor" onPointerEnter={() => prefetchRoute('/monitor')} onFocus={() => prefetchRoute('/monitor')}>
-          监控
-        </NavLink>
-        <NavLink to="/workbench" onPointerEnter={() => prefetchRoute('/workbench')} onFocus={() => prefetchRoute('/workbench')}>
-          工作台
-        </NavLink>
-        {showProjects && <>
-          <NavLink
-            to={`/projects/${PARITY_LAB_PROJECT_ID}`}
-            onPointerEnter={() => prefetchRoute('/projects')}
-            onFocus={() => prefetchRoute('/projects')}
-          >
-            {PARITY_LAB_NAV_LABEL}
-          </NavLink>
-          <NavLink to="/projects" end onPointerEnter={() => prefetchRoute('/projects')} onFocus={() => prefetchRoute('/projects')}>
-            研究项目
-          </NavLink>
-        </>}
-        <NavLink to="/notices" onPointerEnter={() => prefetchRoute('/notices')} onFocus={() => prefetchRoute('/notices')}>
-          公告
-        </NavLink>
-        {showPatrol ? (
-          <NavLink to="/patrol" onPointerEnter={() => prefetchRoute('/patrol')} onFocus={() => prefetchRoute('/patrol')}>
-            巡检
-          </NavLink>
-        ) : null}
-        <NavLink to="/join" onPointerEnter={() => prefetchRoute('/join')} onFocus={() => prefetchRoute('/join')}>
-          接入
-        </NavLink>
-        {isAdmin ? (
-          <NavLink to="/admin" onPointerEnter={() => prefetchRoute('/admin')} onFocus={() => prefetchRoute('/admin')}>
-            管理
-          </NavLink>
-        ) : null}
-      </nav>
       <div className="header-actions">
-        <WelcomeLink />
+        <Link
+          className="icon-button notice-link"
+          to="/notices"
+          onPointerEnter={() => prefetchRoute('/notices')}
+          onFocus={() => prefetchRoute('/notices')}
+          aria-label={noticeCount > 0 ? `公告，${noticeCount} 条未读` : '公告'}
+          aria-current={location.pathname.startsWith('/notices') ? 'page' : undefined}
+          title="站点公告"
+        >
+          <BellIcon />
+          {noticeCount > 0 ? (
+            <span className="header-count" aria-hidden="true">
+              {noticeCount > 99 ? '99+' : noticeCount}
+            </span>
+          ) : null}
+        </Link>
         <a
           className="icon-button repo-link"
           href={SITE.repository}
@@ -95,9 +91,60 @@ export function SiteHeader() {
         >
           <GithubMark />
         </a>
+        <WelcomeLink />
         <AuthControl />
         <ThemeToggle />
       </div>
+      <nav ref={navRef} className="site-nav sliding-tabs" aria-label="主导航">
+        <span className="sliding-indicator" aria-hidden="true" />
+        <Link to="/" aria-current={matches('/', true) ? 'page' : undefined}>
+          首页
+        </Link>
+        <Link
+          to="/monitor"
+          aria-current={monitorSection ? 'page' : undefined}
+          onPointerEnter={() => prefetchRoute('/monitor')}
+          onFocus={() => prefetchRoute('/monitor')}
+        >
+          监控
+        </Link>
+        <Link
+          to="/workbench"
+          aria-current={matches('/workbench') ? 'page' : undefined}
+          onPointerEnter={() => prefetchRoute('/workbench')}
+          onFocus={() => prefetchRoute('/workbench')}
+        >
+          工作台
+        </Link>
+        {showProjects ? (
+          <Link
+            to="/projects"
+            aria-current={matches('/projects') ? 'page' : undefined}
+            onPointerEnter={() => prefetchRoute('/projects')}
+            onFocus={() => prefetchRoute('/projects')}
+          >
+            研究项目
+          </Link>
+        ) : null}
+        <Link
+          to="/join"
+          aria-current={matches('/join') ? 'page' : undefined}
+          onPointerEnter={() => prefetchRoute('/join')}
+          onFocus={() => prefetchRoute('/join')}
+        >
+          接入
+        </Link>
+        {isAdmin ? (
+          <Link
+            to="/admin"
+            aria-current={matches('/admin') ? 'page' : undefined}
+            onPointerEnter={() => prefetchRoute('/admin')}
+            onFocus={() => prefetchRoute('/admin')}
+          >
+            管理
+          </Link>
+        ) : null}
+      </nav>
     </header>
   );
 }
@@ -139,13 +186,18 @@ function AuthControl() {
 
 function GithubAuth() {
   const { bootstrap, signOutGithub } = useSession();
+  const location = useLocation();
+  const accountPage =
+    location.pathname === '/account'
+    || location.pathname.startsWith('/account/')
+    || location.pathname.startsWith(paths.githubAccount());
   const login = bootstrap.github_username;
   const state = githubBindingState(bootstrap);
   if (!login) {
     if (state === 'bound') {
       return (
-        <div className="account-chip">
-          <Link to="/account" className="account-name" title="个人中心">
+        <div className={accountPage ? 'account-chip is-current' : 'account-chip'}>
+          <Link to="/account" className="account-name" title="个人中心" aria-current={accountPage ? 'page' : undefined}>
             <span className="account-name-text">已绑定成员</span>
           </Link>
           <button type="button" className="text-button" onClick={() => void signOutGithub()}>
@@ -163,11 +215,14 @@ function GithubAuth() {
   }
   const unbound = state === 'unbound';
   return (
-    <div className={unbound ? 'account-chip account-chip-unbound' : 'account-chip'}>
+    <div
+      className={`account-chip${unbound ? ' account-chip-unbound' : ''}${accountPage ? ' is-current' : ''}`}
+    >
       <Link
         to="/account"
         className="account-name"
         title={unbound ? '个人中心：完成加入团队' : '个人中心'}
+        aria-current={accountPage ? 'page' : undefined}
       >
         <GithubAvatar login={login} size={18} className="header-avatar" />
         <span className="account-name-text">{login}</span>
@@ -183,13 +238,18 @@ function GithubAuth() {
 /** Member-token sign-in for Hosts that run without GitHub login. */
 function TokenAuth() {
   const { token, setToken, health } = useSession();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const accountPage =
+    location.pathname === '/account'
+    || location.pathname.startsWith('/account/')
+    || location.pathname.startsWith(paths.githubAccount());
 
   if (token) {
     return (
-      <div className="account-chip">
-        <Link to="/account" className="account-name" title="个人中心">
+      <div className={accountPage ? 'account-chip is-current' : 'account-chip'}>
+        <Link to="/account" className="account-name" title="个人中心" aria-current={accountPage ? 'page' : undefined}>
           {health?.member_id || '令牌已连接'}
         </Link>
         <button type="button" className="text-button" onClick={() => setToken('')}>

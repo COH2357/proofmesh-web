@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 
 export interface DataColumn<Row> {
   key: string;
@@ -217,14 +217,6 @@ export function DataTable<Row>({
     });
   };
 
-  const onRowKeyDown = (event: KeyboardEvent<HTMLTableRowElement>, row: Row) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      onRowClick?.(row);
-    }
-  };
-
   const regionLabel = label ?? (typeof caption === 'string' ? caption : '数据表格');
   const showToolbar = searchable || Boolean(toolbar);
 
@@ -300,9 +292,7 @@ export function DataTable<Row>({
                 <tr
                   key={rowKey(row)}
                   data-clickable={onRowClick ? 'true' : undefined}
-                  tabIndex={onRowClick ? 0 : undefined}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  onKeyDown={onRowClick ? (event) => onRowKeyDown(event, row) : undefined}
                 >
                   {columns.map((column) => (
                     <td key={column.key} className={cellClass(column)}>

@@ -59,7 +59,7 @@
 .patrol-meta-time {
   margin-left: 8px;
   color: var(--muted);
-  font-size: 0.85em;
+  font-size: max(0.85em, var(--fs-xs));
 }
 
 .patrol-filters {
@@ -107,7 +107,7 @@
 }
 
 .patrol-ids {
-  font-size: 0.85em;
+  font-size: max(0.85em, var(--fs-xs));
   overflow-wrap: anywhere;
 }
 
@@ -127,7 +127,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 16px;
-  font-size: 0.85em;
+  font-size: max(0.85em, var(--fs-xs));
   color: var(--muted);
 }
 
@@ -137,7 +137,7 @@
 
 .patrol-note {
   margin: 8px 0 0;
-  font-size: 0.9em;
+  font-size: max(0.9em, var(--fs-xs));
   border-left: 3px solid var(--line);
   padding-left: 10px;
   overflow-wrap: anywhere;

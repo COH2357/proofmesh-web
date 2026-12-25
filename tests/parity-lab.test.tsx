@@ -43,10 +43,11 @@ afterEach(() => {
 });
 
 describe('Parity-Lab 1218 workbench (#162)', () => {
-  it('opens /projects/parity-lab-1218 from main navigation next to 工作台 and shows read-only notice when uninitialized', async () => {
+  it('opens /projects/parity-lab-1218 from the research project area and shows read-only notice when uninitialized', async () => {
     window.__PROOFMESH_CONFIG__ = { bootstrap: anonymousBootstrap };
     mockHost({
       '/api/site-notices': { body: { notices: [] } },
+      'GET /api/v4/projects': { body: { items: [], next_after: null } },
       [`GET /api/v4/projects/${PARITY_LAB_PROJECT_ID}`]: {
         status: 404,
         body: { error: 'project_resource_not_found' },
@@ -55,7 +56,8 @@ describe('Parity-Lab 1218 workbench (#162)', () => {
 
     renderAt('/projects');
     const nav = screen.getByRole('navigation', { name: '主导航' });
-    const parityLink = within(nav).getByRole('link', { name: 'Parity-Lab 1218' });
+    expect(within(nav).queryByRole('link', { name: 'Parity-Lab 1218' })).not.toBeInTheDocument();
+    const parityLink = await within(screen.getByRole('main')).findByRole('link', { name: PARITY_LAB_TITLE });
     expect(parityLink).toHaveAttribute('href', `/projects/${PARITY_LAB_PROJECT_ID}`);
 
     fireEvent.click(parityLink);
@@ -64,8 +66,7 @@ describe('Parity-Lab 1218 workbench (#162)', () => {
     expect(await screen.findByRole('heading', { name: PARITY_LAB_TITLE })).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: '启动 Parity-Lab 1218 项目' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '启动 Parity-Lab 1218 项目' })).not.toBeInTheDocument();
-    expect(parityLink).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: '研究项目' })).not.toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: '研究项目' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('lets an authorized planner/admin launch Parity-Lab 1218 in one click and transitions into the running workbench', async () => {

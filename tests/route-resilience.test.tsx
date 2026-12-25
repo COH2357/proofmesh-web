@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { mockHost, sampleSnapshot } from './helpers';
@@ -63,8 +63,8 @@ describe('route resilience during a deployment window', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '集群监控' })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe('集群监控 · ProofMesh'));
 
-    const nav = screen.getByRole('navigation', { name: '主导航' });
-    fireEvent.click(within(nav).getByRole('link', { name: '巡检' }));
+    expect(screen.queryByRole('link', { name: '巡检' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('link', { name: '成果巡检' }));
 
     expect(await screen.findByText('正在加载页面…')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '集群监控' })).not.toBeInTheDocument();
@@ -77,6 +77,9 @@ describe('route resilience during a deployment window', () => {
     expect(await screen.findByRole('heading', { name: '成果巡检' })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toBe('成果巡检 · ProofMesh'));
     expect(screen.queryByRole('heading', { name: '集群监控' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('navigation', { name: '主导航' }).querySelector('[aria-current="page"]'),
+    ).toHaveTextContent('监控');
   });
 
   it('renders a recoverable card when a lazy route chunk cannot be loaded', async () => {
