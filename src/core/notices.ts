@@ -69,12 +69,18 @@ export function noticePath(notice: { id?: number | string; body: string }): stri
 }
 
 function readStoredKeys(kind: 'read' | 'dismissed'): string[] {
+  const memory = kind === 'read' ? memoryRead : memoryDismissed;
   try {
     const key = kind === 'read' ? READ_NOTICES_STORAGE_KEY : DISMISSED_NOTICES_STORAGE_KEY;
     const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
+    const stored = Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === 'string')
+      : [];
+    // Reads succeed even when `setItem` throws (quota exceeded / private mode),
+    // so always merge the in-memory fallback set to keep dismissals effective.
+    return [...new Set([...stored, ...memory])];
   } catch {
-    return [...(kind === 'read' ? memoryRead : memoryDismissed)];
+    return [...memory];
   }
 }
 

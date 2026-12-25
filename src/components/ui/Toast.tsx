@@ -93,8 +93,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((current) => {
       const next = [...current, item];
       if (next.length <= MAX_TOASTS) return next;
-      const oldestError = next.findIndex((entry) => entry.tone === 'error');
-      if (oldestError >= 0) next.splice(oldestError, 1);
+      // Errors stay until dismissed; evict the oldest non-error first so a new
+      // error is never the toast that gets dropped.
+      const oldestNonError = next.findIndex((entry) => entry.tone !== 'error');
+      if (oldestNonError >= 0) next.splice(oldestNonError, 1);
       else next.shift();
       return next;
     });

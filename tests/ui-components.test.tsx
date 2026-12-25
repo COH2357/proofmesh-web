@@ -270,7 +270,7 @@ describe('DataTable', () => {
     expect(bodyRows(container)).toHaveLength(10);
   });
 
-  it('keeps mouse row click as an enhancement without fake keyboard button semantics', () => {
+  it('activates rows by click and keyboard', () => {
     const onRowClick = vi.fn();
     const { container } = render(
       <DataTable rows={rows.slice(0, 3)} columns={columns} rowKey={(row) => row.id} onRowClick={onRowClick} toolbar={<span>工具</span>} />,
@@ -280,8 +280,8 @@ describe('DataTable', () => {
     fireEvent.click(first);
     expect(onRowClick).toHaveBeenLastCalledWith(rows[0]);
     fireEvent.keyDown(second, { key: 'Enter' });
-    expect(onRowClick).toHaveBeenLastCalledWith(rows[0]);
-    expect(second).not.toHaveAttribute('tabindex');
+    expect(onRowClick).toHaveBeenLastCalledWith(rows[1]);
+    expect(second).toHaveAttribute('tabindex', '0');
   });
 });
 
@@ -503,6 +503,62 @@ describe('Toast', () => {
     expect(document.querySelector('.toast-stack')).not.toBeNull();
   });
 
+  function ShowButton({ label, message, tone }: { label: string; message: string; tone?: 'info' | 'success' | 'error' }) {
+    const toast = useToast();
+    return (
+      <button type="button" onClick={() => toast.show(message, { tone })}>
+        {label}
+      </button>
+    );
+  }
+
+  it('never evicts a newly shown error when the stack is full', () => {
+    render(
+      <ToastProvider>
+        <ShowButton label="普通" message="普通提示" />
+        <ShowButton label="错误" message="保存失败" tone="error" />
+      </ToastProvider>,
+    );
+    const normal = screen.getByRole('button', { name: '普通' });
+    for (let i = 0; i < 4; i += 1) fireEvent.click(normal);
+    expect(screen.getAllByRole('status')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: '错误' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('保存失败');
+    expect(screen.getAllByRole('status')).toHaveLength(3);
+  });
+
+  it('evicts the oldest non-error toast before any persistent error', () => {
+    render(
+      <ToastProvider>
+        <ShowButton label="普通" message="普通提示" />
+        <ShowButton label="错误" message="保存失败" tone="error" />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '错误' }));
+    const normal = screen.getByRole('button', { name: '普通' });
+    for (let i = 0; i < 4; i += 1) fireEvent.click(normal);
+    expect(screen.getByRole('alert')).toHaveTextContent('保存失败');
+    expect(screen.getAllByRole('status')).toHaveLength(3);
+  });
+
+  it('evicts the oldest error only when every toast is an error', () => {
+    render(
+      <ToastProvider>
+        <ShowButton label="一" message="错误一" tone="error" />
+        <ShowButton label="二" message="错误二" tone="error" />
+        <ShowButton label="三" message="错误三" tone="error" />
+        <ShowButton label="四" message="错误四" tone="error" />
+        <ShowButton label="五" message="错误五" tone="error" />
+      </ToastProvider>,
+    );
+    for (const label of ['一', '二', '三', '四']) fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(screen.getAllByRole('alert')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: '五' }));
+    expect(screen.getAllByRole('alert')).toHaveLength(4);
+    expect(screen.queryByText('错误一')).toBeNull();
+    expect(screen.getByText('错误五')).toBeInTheDocument();
+  });
+
   it('throws a clear error outside the provider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => render(<Trigger message="x" />)).toThrow(/ToastProvider/);
@@ -622,6 +678,21 @@ describe('SiteNoticeBar', () => {
     });
     renderBar([notices[1]]);
     fireEvent.click(screen.getByRole('button', { name: '关闭公告：<b>新版本</b> 已上线' }));
+    expect(screen.queryByRole('region', { name: '站点公告' })).toBeNull();
+  });
+
+  it('keeps a dismissal in memory when reads work but writes fail', () => {
+    const quotaNotice = { id: 999, body: '配额已满时的公告', level: 'info' as const };
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    const { unmount } = renderBar([quotaNotice]);
+    fireEvent.click(screen.getByRole('button', { name: '关闭公告：配额已满时的公告' }));
+    expect(screen.queryByRole('region', { name: '站点公告' })).toBeNull();
+    unmount();
+
+    // Re-reading storage succeeds (empty), but reads merge the in-memory fallback.
+    renderBar([quotaNotice]);
     expect(screen.queryByRole('region', { name: '站点公告' })).toBeNull();
   });
 });
