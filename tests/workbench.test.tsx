@@ -971,9 +971,12 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '确认强制释放' }));
     /* 7. Clear guidance and resume already-paused node deep-4-side */
+    await screen.findByText('已释放 deep-8-alt 的租约');
     fireEvent.click(screen.getByText('deep-0', { selector: '.wb-node-id' }));
-    const rootInspector = screen.getByLabelText('节点详检 deep-0');
-    fireEvent.click(await within(rootInspector).findByRole('button', { name: '编辑/清除指引' }));
+    const rootInspector = () => within(screen.getByLabelText('节点详检 deep-0'));
+    const editGuidance = () => rootInspector().getByRole('button', { name: '编辑/清除指引' });
+    await waitFor(() => expect(editGuidance()).toBeEnabled());
+    fireEvent.click(editGuidance());
     dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '清除指引' }));
     await waitFor(() =>
