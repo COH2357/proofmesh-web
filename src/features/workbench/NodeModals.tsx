@@ -1,13 +1,14 @@
 /* Planner/Admin node-level action modals: guidance, routing, dispatch, replan, counterexample review. */
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { errorMessage } from '@/api/client';
+import { ApiError, errorMessage } from '@/api/client';
 import { commands, mcpToolResult } from '@/api/endpoints';
 import type {
   CountCounterexample,
   DispatchPauseCategory,
   Json,
   ModelTier,
+  NodeDetail,
   NodeRow,
   SetNodeDispatchResult,
 } from '@/api/types';
@@ -31,7 +32,7 @@ export function GuidanceModal({
 }: {
   open: boolean;
   taskId: string;
-  node: NodeRow | null;
+  node: NodeDetail | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -45,7 +46,7 @@ export function GuidanceModal({
   const nodeId = node?.node_id;
   useEffect(() => {
     if (!open || !node) return;
-    setGuidance(node.planner_guidance ?? '');
+    setGuidance(node.planner_guidance);
     setBusy(false);
     setError('');
     // Initialize form only when opening or switching target node.
@@ -61,14 +62,22 @@ export function GuidanceModal({
     setBusy(true);
     setError('');
     try {
-      await commands.nodeCommand(client, taskId, node.node_id, 'guidance', { guidance: nextValue });
+      await commands.nodeCommand(client, taskId, node.node_id, 'guidance', {
+        guidance: nextValue,
+        expected: { version: node.version, planner_guidance: node.planner_guidance },
+      });
       toast.show(nextValue.trim() ? `已保存 ${node.node_id} 的数学指引` : `已清除 ${node.node_id} 的数学指引`, {
         tone: 'success',
       });
       onSaved();
       onClose();
     } catch (caught) {
-      setError(errorMessage(caught));
+      if (caught instanceof ApiError && caught.status === 409) {
+        setError('指引或节点已更新，未覆盖原文。请复制当前修改，关闭后重新打开核对。');
+        onSaved();
+      } else {
+        setError(errorMessage(caught));
+      }
     } finally {
       setBusy(false);
     }

@@ -398,7 +398,21 @@ export type ModelTier = 'S' | 'A' | 'B' | 'C' | string;
 
 export type DispatchPauseCategory = 'MANUAL' | 'HARD_WALL' | 'DUPLICATE_LEMMA' | 'COMPUTE_WALL' | 'MISSING_IMPORT' | string;
 
+export interface NodeDetail {
+  task_id: string;
+  node_id: string;
+  version: number;
+  status: NodeStatus;
+  planner_guidance: string;
+  pause_reason: string;
+  pause_category: string;
+  imports: string[];
+  verified_body: string | null;
+  verified_helpers: string | null;
+}
+
 export interface NodeRow {
+  has_active_shared_children?: boolean;
   node_id: string;
   parent_node_id: string | null;
   status: NodeStatus;
@@ -548,7 +562,7 @@ export type NodeAction = 'guidance' | 'release' | 'routing' | 'review-count-coun
 
 /** Bodies of `POST /api/tasks/{id}/nodes/{nid}/{action}`. */
 export interface NodeActionBodies {
-  guidance: { guidance: string };
+  guidance: { guidance: string; expected: Pick<NodeDetail, 'version' | 'planner_guidance'> };
   release: { reason?: string };
   /** `''`/null clears a field. */
   routing: { difficulty?: 'hard' | 'normal' | 'chore' | ''; min_tier?: ModelTier | '' | null; preferred_tier?: ModelTier | '' | null };
@@ -875,7 +889,14 @@ export interface GithubRequest extends GithubBinding {
   request_id?: string | number;
 }
 
+export interface GithubMemberPage {
+  members: GithubBinding[];
+  total: number;
+  admin_count: number;
+}
+
 export interface GithubReport {
+  member_search?: boolean;
   deadline?: UnixSeconds | null;
   requests: GithubRequest[];
   members: GithubBinding[];
@@ -898,6 +919,42 @@ export interface AdminLiveOnline {
   planners?: number;
   provers?: number;
   verifiers?: LiveVerifiers;
+}
+
+export interface NodeAttribution {
+  node_id: string;
+  task_id: string;
+  status: NodeStatus;
+  difficulty: string;
+  contributor: string | null;
+  canonical_member: string | null;
+}
+
+export interface ContributorChange {
+  id: number;
+  actor: string;
+  old_contributor: string | null;
+  new_contributor: string;
+  reason: string;
+  at: UnixSeconds;
+}
+
+export interface AdminNodeDetail extends NodeAttribution {
+  history: ContributorChange[];
+}
+
+export interface ContributorCorrectionBody {
+  contributor: string;
+  reason: string;
+  /** Always compare the exact value displayed at confirmation, including null. */
+  expected_contributor: string | null;
+}
+
+export interface ContributorCorrectionResult extends NodeAttribution {
+  old_contributor: string | null;
+  new_contributor: string;
+  changed: boolean;
+  audit_id: number | null;
 }
 
 /** `GET /api/admin/overview` */

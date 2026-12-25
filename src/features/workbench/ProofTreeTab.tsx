@@ -36,6 +36,7 @@ const NODE_FILTERS: Array<{ id: NodeFilter; label: string }> = [
 
 export interface ProofTreeTabProps {
   task: TaskDetail;
+  taskUpdatedAt: number;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
   canManage: boolean;
@@ -47,6 +48,7 @@ export interface ProofTreeTabProps {
 
 export function ProofTreeTab({
   task,
+  taskUpdatedAt,
   selectedNodeId,
   onSelectNode,
   canManage,
@@ -117,7 +119,9 @@ export function ProofTreeTab({
   }, [flatNodes, filter, query, collapsed, filteringActive]);
 
   const selectedItem: FlatTreeNode | null = useMemo(
-    () => flatNodes.find((item) => item.node.node_id === selectedNodeId) ?? flatNodes[0] ?? null,
+    () => selectedNodeId
+      ? flatNodes.find((item) => item.node.node_id === selectedNodeId) ?? null
+      : flatNodes[0] ?? null,
     [flatNodes, selectedNodeId],
   );
 
@@ -140,6 +144,9 @@ export function ProofTreeTab({
 
   return (
     <div className="stack">
+      {selectedNodeId && !selectedItem && (
+        <p role="status" className="notice">当前证明树中找不到节点 {selectedNodeId}，请核对节点 ID 或刷新任务。</p>
+      )}
       <section className="card wb-toolbar-card" aria-label="证明树筛选">
         <div className="stack" data-gap="sm">
           <div className="wb-filter-bar">
@@ -288,6 +295,8 @@ export function ProofTreeTab({
         </section>
 
         <NodeInspector
+          key={selectedItem?.node.node_id}
+          taskUpdatedAt={taskUpdatedAt}
           taskId={task.task_id}
           item={selectedItem}
           serverTime={task.server_time}

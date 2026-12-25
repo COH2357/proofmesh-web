@@ -43,6 +43,7 @@ interface DraftResponse extends DraftVerifyResult {
 export interface DraftVerifyTabProps {
   task: TaskDetail;
   initialNodeId?: string | null;
+  onNodeChange?: (nodeId: string) => void;
   onVerified?: () => void;
 }
 
@@ -52,7 +53,7 @@ function isMemberOwnedLease(claimedBy: string | null | undefined, memberId: stri
   return claimedBy === memberId || claimedBy.startsWith(`${memberId}:`);
 }
 
-export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyTabProps) {
+export function DraftVerifyTab({ task, initialNodeId, onNodeChange, onVerified }: DraftVerifyTabProps) {
   const { client, connected, memberId, roles, rolesReady } = useSession();
   const toast = useToast();
   const nodes = task.nodes ?? [];
@@ -63,7 +64,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
     [nodes, memberId],
   );
 
-  const defaultNodeId = useMemo(() => {
+  const nodeId = useMemo(() => {
     if (initialNodeId && nodes.some((node) => node.node_id === initialNodeId)) return initialNodeId;
     if (ownLeasedNodes[0]) return ownLeasedNodes[0].node_id;
     return (
@@ -74,16 +75,22 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
     );
   }, [initialNodeId, nodes, ownLeasedNodes]);
 
-  const [chosenNodeId, setChosenNodeId] = useState('');
-  const nodeId = nodes.some((node) => node.node_id === chosenNodeId) ? chosenNodeId : defaultNodeId;
-  const [proofBody, setProofBody] = useState('');
-  const [helpers, setHelpers] = useState('');
-  const [importsRaw, setImportsRaw] = useState('');
+  const [draftByNode, setDraftByNode] = useState<Record<string, { proofBody: string; helpers: string; importsRaw: string }>>({});
+  const currentDraft = draftByNode[nodeId] ?? { proofBody: '', helpers: '', importsRaw: '' };
+  const { proofBody, helpers, importsRaw } = currentDraft;
+  const updateDraft = (field: 'proofBody' | 'helpers' | 'importsRaw', value: string) => {
+    setDraftByNode((drafts) => ({
+      ...drafts,
+      [nodeId]: { ...(drafts[nodeId] ?? { proofBody: '', helpers: '', importsRaw: '' }), [field]: value },
+    }));
+  };
   const [busy, setBusy] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState('');
   const [parsedResult, setParsedResult] = useState<DraftVerifyResult | string | null>(null);
   const [pendingJob, setPendingJob] = useState<string | null>(null);
+  const [recentJobs, setRecentJobs] = useState<string[]>([]);
+  const [lookupJobId, setLookupJobId] = useState('');
 
   const selectedNode = useMemo(
     () => nodes.find((node) => node.node_id === nodeId) ?? null,
@@ -152,6 +159,10 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
     await requestVerification('submit_proof', args);
   };
 
+  const lookupJob = (id: string) => {
+    if (!busy && id.trim()) void requestVerification('get_verification_job', { job_id: id.trim() });
+  };
+
   const requestVerification = async (tool: 'submit_proof' | 'get_verification_job', args: Json) => {
     setBusy(true);
     setError('');
@@ -162,7 +173,9 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
       // Native Host returns a job envelope. Older hosts may return a direct result.
       if (payload && typeof payload === 'object' && (payload.pending || payload.status === 'pending')) {
         if (!payload.job_id) throw new Error('验证作业缺少作业 ID');
-        setPendingJob(payload.job_id);
+        const id = payload.job_id;
+        setPendingJob(id);
+        setRecentJobs((jobs) => [id, ...jobs.filter((other) => other !== id)].slice(0, 8));
         return;
       }
       let result = payload;
@@ -241,7 +254,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                   disabled={busy || claiming || Boolean(pendingJob)}
                   className="select"
                   value={nodeId}
-                  onChange={(event) => setChosenNodeId(event.target.value)}
+                  onChange={(event) => onNodeChange?.(event.target.value)}
                 >
                   {nodes.map((node) => {
                     const owned = node.status === 'LEASED' && isMemberOwnedLease(node.claimed_by, memberId);
@@ -296,7 +309,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                   className="input wb-mono-input"
                   placeholder="例如 Mathlib.Data.Nat.Prime.Basic"
                   value={importsRaw}
-                  onChange={(event) => setImportsRaw(event.target.value)}
+                  onChange={(event) => updateDraft('importsRaw', event.target.value)}
                 />
               </div>
             </div>
@@ -321,7 +334,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                 required
                 placeholder="by&#10;  intro n hn&#10;  omega"
                 value={proofBody}
-                onChange={(event) => setProofBody(event.target.value)}
+                onChange={(event) => updateDraft('proofBody', event.target.value)}
               />
             </div>
 
@@ -336,7 +349,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                 rows={3}
                 placeholder="lemma aux_step : ..."
                 value={helpers}
-                onChange={(event) => setHelpers(event.target.value)}
+                onChange={(event) => updateDraft('helpers', event.target.value)}
               />
               <span className="field-hint">
                 请勿使用 private / protected / mutual / export 修饰符（外部验证器仅允许普通引理、local instance 与 open scoped）。
@@ -379,7 +392,7 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
                   className="button button-small button-primary"
                   disabled={busy || claiming || !selectedNodeOwnedLease}
                 >
-                  {busy ? '正在编译验证…' : '提交草稿验证'}
+                  {busy ? '请求中…' : '提交草稿验证'}
                 </button>
               )}
               {parsedResult !== null ? (
@@ -396,6 +409,32 @@ export function DraftVerifyTab({ task, initialNodeId, onVerified }: DraftVerifyT
         )}
       </section>
 
+      {canVerify && (
+        <form className="card stack" aria-label="查询验证作业" onSubmit={(event) => {
+          event.preventDefault();
+          lookupJob(lookupJobId);
+        }}>
+          <div className="cluster">
+            <label className="field">
+              <span className="field-label">查询已有作业 ID</span>
+              <input className="input wb-mono-input" value={lookupJobId}
+                onChange={(event) => setLookupJobId(event.target.value)} placeholder="粘贴 job ID" />
+            </label>
+            <button type="submit" className="button button-small" disabled={busy || !lookupJobId.trim()}>
+              查询作业
+            </button>
+          </div>
+          {recentJobs.length > 0 && (
+            <div className="cluster">
+              <span className="hint">最近作业</span>
+              {recentJobs.map((id) => (
+                <button key={id} type="button" className="button button-small button-quiet wb-mono"
+                  disabled={busy} onClick={() => lookupJob(id)}>{id}</button>
+              ))}
+            </div>
+          )}
+        </form>
+      )}
       {parsedResult !== null ? <DraftResultPanel result={parsedResult} /> : null}
     </div>
   );
