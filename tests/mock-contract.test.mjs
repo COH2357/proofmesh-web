@@ -1130,6 +1130,19 @@ describe('v2 · workbench writes', () => {
     assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'maybe', review_note: 'x' })).status, 400);
   });
 
+  it('allows co-planners to update policy only when membership keys are absent', async () => {
+    const policy = '/api/tasks/L-deep-tree-069/policy';
+    // lin is a co-planner. Even the current membership values trigger the Host's membership check.
+    assert.equal((await api.post(policy, { priority: 25, owner_planner: 'ada' }, 'dev-planner')).status, 403);
+    assert.equal((await api.post(policy, { priority: 25, co_planners: ['lin'] }, 'dev-planner')).status, 403);
+    assert.equal((await api.post(policy, { priority: 40 }, 'dev-planner')).body.priority, 40);
+    assert.equal((await api.post(policy, { dispatch_enabled: false }, 'dev-planner')).status, 200);
+    const updated = await api.post(policy, { priority: 25 }, 'dev-admin');
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.priority, 25);
+    assert.equal(updated.body.dispatch_enabled, false);
+  });
+
   it('approves proposals into new children and validates policy updates', async () => {
     const task = 'L-deep-tree-069';
     assert.equal((await api.post(`/api/tasks/${task}/proposals/prop_deep_1/review`, { decision: 'maybe' })).status, 400);

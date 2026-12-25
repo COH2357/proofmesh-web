@@ -1119,10 +1119,60 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     fireEvent.click(screen.getByRole('button', { name: '保存任务策略' }));
     await waitFor(() => expect(calls.some(({ path }) => path.endsWith('/policy'))).toBe(true));
     const body = calls.find(({ path }) => path.endsWith('/policy'))?.body;
-    expect(body).toMatchObject({ priority: 80, dispatch_enabled: expect.any(Boolean) });
-    expect(body).not.toHaveProperty('exploration_enabled');
-    expect(body).not.toHaveProperty('exploration_active_limit');
-    expect(body).not.toHaveProperty('exploration_draft_limit');
+    // lin co-plans this task. Including either membership field would cause a 403.
+    expect(body).toEqual({ priority: 80 });
+    expect(screen.getByLabelText('负责 Planner')).toBeDisabled();
+    expect(screen.getByLabelText(/协作 Planner/)).toBeDisabled();
+  });
+
+  it('preserves a newer dispatch pause when the owner saves only priority from a stale form', async () => {
+    writeStoredToken('tok-planner');
+    let task = makeDeepTaskDetail();
+    const { calls } = mockHost(authRoutes('planner', {
+      'GET /api/health': { body: { ok: true, role: 'planner', roles: ['planner'], member_id: 'ada' } },
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': () => ({ body: task }),
+      'POST /api/tasks/L-deep-tree-069/policy': (init) => {
+        task = { ...task, ...JSON.parse(String(init?.body)) };
+        return { body: task };
+      },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const dispatch = await screen.findByRole('switch', { name: /允许派发此任务/ });
+    expect(dispatch).toBeChecked();
+    expect(screen.getByLabelText('负责 Planner')).toBeEnabled();
+
+    // A second planner pauses dispatch before this form receives a refresh.
+    task = { ...task, dispatch_enabled: false };
+    fireEvent.change(screen.getByLabelText(/优先级/), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存任务策略' }));
+    expect(await screen.findByText('任务策略已更新')).toBeVisible();
+    expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({ priority: 25 });
+    expect(task).toMatchObject({ priority: 25, dispatch_enabled: false });
+    await waitFor(() => expect(dispatch).not.toBeChecked());
+  });
+
+  it('skips unchanged policy but sends explicit dispatch and membership clears', async () => {
+    writeStoredToken('tok-admin');
+    const { calls } = mockHost(authRoutes('admin', {
+      ...overviewRoutes({ ...makeDeepTaskDetail(), owner_planner: 'chen' }),
+      'POST /api/tasks/L-deep-tree-069/policy': { body: {} },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const save = await screen.findByRole('button', { name: '保存任务策略' });
+    fireEvent.click(save);
+    expect(await screen.findByText('任务策略没有变化')).toBeVisible();
+    expect(calls.some(({ path }) => path.endsWith('/policy'))).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('负责 Planner'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/协作 Planner/), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('switch', { name: /允许派发此任务/ }));
+    fireEvent.click(save);
+    expect(await screen.findByText('任务策略已更新')).toBeVisible();
+    expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({
+      dispatch_enabled: false,
+      owner_planner: null,
+      co_planners: [],
+    });
   });
 
   it('keeps proposals read-only when bootstrap capabilities omit planner', async () => {
@@ -1233,16 +1283,11 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
 
     await waitFor(() => {
       const post = calls.find((call) => call.method === 'POST' && call.path === '/api/tasks/L-deep-tree-069/policy');
-      expect(post?.body).toMatchObject({
+      expect(post?.body).toEqual({
         priority: 80,
         tags: ['goldbach', 'v2'],
         expected_tags: ['goldbach', 'issue-69'],
       });
-      // Unchanged exploration fields must be omitted so pure-Rust v4 Hosts do not reject with 501.
-      const body = post?.body as Record<string, unknown>;
-      expect(body).not.toHaveProperty('exploration_enabled');
-      expect(body).not.toHaveProperty('exploration_active_limit');
-      expect(body).not.toHaveProperty('exploration_draft_limit');
     });
   });
 

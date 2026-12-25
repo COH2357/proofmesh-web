@@ -2851,6 +2851,10 @@ function postPolicy(ctx) {
   const coPlanners = optStringList(body, 'co_planners');
   const dispatchEnabled = optBool(body, 'dispatch_enabled');
   if ('owner_planner' in body && body.owner_planner !== null && typeof body.owner_planner !== 'string') fail(400, 'owner_planner must be a string or null');
+  const changeMembers = 'owner_planner' in body || coPlanners !== null;
+  if (changeMembers && !isAdmin(me) && task.owner_planner && task.owner_planner !== me.member_id) {
+    fail(403, 'only the task owner_planner or admin may change task membership');
+  }
   const paused = optBool(body, 'catalogue_paused');
   applyTagUpdate(task, me, { tags, expectedTags: body.expected_tags === undefined ? undefined : expectedTags, paused });
   if (priority !== null) task.priority = priority;

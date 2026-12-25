@@ -23,17 +23,19 @@ export interface FlatTreeNode {
   ancestorIds: string[];
 }
 
-/** Matches Host `can_manage_task`: admins, host credential (member_id null), or task owner/co-planners. */
+/** Matches Host `check_can_manage_task`. A co-planner may manage policy but not membership. */
 export function canManageTask(
   task: Pick<TaskDetail, 'owner_planner' | 'co_planners'> | null | undefined,
   session: Pick<SessionValue, 'isAdmin' | 'isPlanner' | 'memberId' | 'health'>,
+  { changeMembers = false }: { changeMembers?: boolean } = {},
 ): boolean {
   if (!task || !session.isPlanner) return false;
   if (session.isAdmin) return true;
   if (session.health && session.health.member_id === null) return true;
   if (!task.owner_planner) return true;
   if (!session.memberId) return false;
-  return task.owner_planner === session.memberId || (task.co_planners ?? []).includes(session.memberId);
+  if (task.owner_planner === session.memberId) return true;
+  return !changeMembers && (task.co_planners ?? []).includes(session.memberId);
 }
 
 /** Flattens a proof tree into DFS pre-order rows with capped visual depth (#69). */
