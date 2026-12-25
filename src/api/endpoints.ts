@@ -9,6 +9,7 @@
 import { apiBase } from './config';
 import type { LiveSnapshot } from './live';
 import type {
+  AdminNodeDetail,
   AdminOverview,
   AdminSettingsResponse,
   AgentNoticesResponse,
@@ -21,6 +22,8 @@ import type {
   ClaimProjectWorkBody,
   ClaimProjectWorkResult,
   CommandResult,
+  ContributorCorrectionBody,
+  ContributorCorrectionResult,
   CreateMemberPatBody,
   CreateMemberProjectBody,
   CreateMemberProjectResult,
@@ -33,6 +36,7 @@ import type {
   DispatchQueue,
   GithubAccount,
   GithubAdminBody,
+  GithubMemberPage,
   GithubSession,
   GoldbachCatalogue,
   GoldbachGap,
@@ -60,6 +64,7 @@ import type {
   SubmitProjectDeliveryBody,
   SubmitProjectDeliveryResult,
   TaskCredits,
+  NodeDetail,
   TaskDetail,
   TaskListItem,
   TaskNotesResponse,
@@ -169,8 +174,9 @@ export const paths = {
   task: (taskId: string) => `/api/tasks/${enc(taskId)}`,
   taskCredits: (taskId: string) => `${paths.task(taskId)}/credits`,
   taskNotes: (taskId: string) => `${paths.task(taskId)}/notes`,
+  taskNode: (taskId: string, nodeId: string) => `${paths.task(taskId)}/nodes/${enc(nodeId)}`,
   taskNodeAction: (taskId: string, nodeId: string, action: NodeAction) =>
-    `${paths.task(taskId)}/nodes/${enc(nodeId)}/${action}`,
+    `${paths.taskNode(taskId, nodeId)}/${action}`,
   taskProposalReview: (taskId: string, proposalId: string) =>
     `${paths.task(taskId)}/proposals/${enc(proposalId)}/review`,
   taskProposals: (taskId: string, status?: string) =>
@@ -180,6 +186,8 @@ export const paths = {
 
   /* admin console */
   adminOverview: () => '/api/admin/overview',
+  adminNode: (nodeId: string) => `/api/admin/nodes/${enc(nodeId)}`,
+  adminNodeContributor: (nodeId: string) => `/api/admin/nodes/${enc(nodeId)}/contributor`,
   adminMaintenance: () => '/api/admin/maintenance',
   adminTokens: () => '/api/admin/tokens',
   adminTokenRevoke: (tokenId: string) => `/api/admin/tokens/${enc(tokenId)}/revoke`,
@@ -269,6 +277,8 @@ export const reads = {
   tasks: (api: Reader, signal?: Signal) => api.get<TaskListItem[]>(paths.tasks(), { signal }),
   task: (api: Reader, taskId: string, signal?: Signal) =>
     api.get<TaskDetail>(withQuery(paths.task(taskId), { include_proofs: 1 }), { signal }),
+  taskNode: (api: Reader, taskId: string, nodeId: string, signal?: Signal) =>
+    api.get<NodeDetail>(paths.taskNode(taskId, nodeId), { signal, noCache: true }),
   taskSummary: (api: Reader, taskId: string, signal?: Signal) =>
     api.get<TaskDetail>(withQuery(paths.task(taskId), { include_proofs: 0 }), { signal }),
   taskCredits: (api: Reader, taskId: string, signal?: Signal) =>
@@ -279,7 +289,11 @@ export const reads = {
     api.get<TaskProposalsResponse>(paths.taskProposals(taskId, status), { signal }),
 
   /* admin console */
+  githubMembers: (api: Writer, query: string, offset: number, github_id?: number, signal?: Signal) =>
+    api.post<GithubMemberPage>(paths.adminGithub(), { action: 'search', query, offset, github_id }, { signal }),
   adminOverview: (api: Reader, signal?: Signal) => api.get<AdminOverview>(paths.adminOverview(), { signal }),
+  adminNode: (api: Reader, nodeId: string, signal?: Signal) =>
+    api.get<AdminNodeDetail>(paths.adminNode(nodeId), { signal, noCache: true }),
   tokens: (api: Reader, signal?: Signal) => api.get<TokenRecord[]>(paths.adminTokens(), { signal }),
   adminSettings: (api: Reader, signal?: Signal) => api.get<AdminSettingsResponse>(paths.adminSettings(), { signal }),
   goldbachPlan: (api: Reader, signal?: Signal) => api.get<GoldbachPlan>(paths.adminGoldbach(), { signal }),
@@ -336,6 +350,8 @@ export const commands = {
 
   /* admin console */
   setMaintenance: (api: Writer, enabled: boolean) => api.post<MaintenanceState>(paths.adminMaintenance(), { enabled }),
+  correctContributor: (api: Writer, nodeId: string, body: ContributorCorrectionBody) =>
+    api.post<ContributorCorrectionResult>(paths.adminNodeContributor(nodeId), body),
   revokeToken: (api: Writer, tokenId: string) => api.post<TokenRecord>(paths.adminTokenRevoke(tokenId), {}),
   setTokenTrust: (api: Writer, tokenId: string, trusted: boolean) =>
     api.post<TokenRecord>(paths.adminTokenTrust(tokenId), { trusted }),

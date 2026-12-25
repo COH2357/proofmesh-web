@@ -59,6 +59,32 @@ afterEach(() => {
 });
 
 describe('join page — quick start (v3+ installer without legacy client-bundle probe)', () => {
+  it('keeps the join heading and Verifier guidance consistent when GitHub login is disabled (#205-21)', async () => {
+    mockHost(
+      defaultHost({
+        'GET /api/web/bootstrap': {
+          body: {
+            github_enabled: false,
+            github_device_pat: false,
+            github_username: null,
+            github_bound: false,
+            installer_origin: 'https://host.proofmesh.test',
+            remote_verifier: true,
+          },
+        },
+      }),
+    );
+    renderJoin('/join/form');
+    await waitFor(() =>
+      expect(document.querySelector('.join-page .page-head .section-intro')).toHaveTextContent(
+        '按安装器提示完成凭据配置',
+      ),
+    );
+    const verifier = screen.getByRole('region', { name: '独立 Verifier 节点' });
+    expect(verifier).toHaveTextContent('按安装器提示完成凭据配置后');
+    expect(verifier).not.toHaveTextContent('GitHub 设备授权');
+  });
+
   it('renders platform commands, copies them, and never probes retired /client-bundle.json', async () => {
     const { calls } = mockHost(defaultHost());
     const writeText = vi.fn().mockResolvedValue(undefined);

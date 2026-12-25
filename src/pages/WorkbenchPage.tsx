@@ -14,7 +14,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { HealthRecoveryCard } from '@/components/HealthRecoveryCard';
 import { MemberAuthGate } from '@/components/MemberAuthGate';
 import { Badge, CopyButton, LeanCode, SubTabs, TabFallback, subTabPanelProps, type SubTab } from '@/components/ui';
-import { formatInteger } from '@/core/format';
+import { formatClock, formatInteger } from '@/core/format';
 import { useQuery } from '@/core/hooks';
 import { isVerifierOnlyRoles } from '@/core/roles';
 import { useSession } from '@/core/session';
@@ -87,12 +87,13 @@ function prefetchWorkbenchTab(tab: WorkbenchTabId): void {
 
 export function WorkbenchPage() {
   const { taskId } = useParams<{ taskId?: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedNodeId = searchParams.get('node');
   const navigate = useNavigate();
   const session = useSession();
 
   const showVerification = hasVerifierPool(session.bootstrap);
-  const requestedTab = parseWorkbenchTab(searchParams.get('tab'));
+  const selectedTab = parseWorkbenchTab(searchParams.get('tab'));
   const verifierOnly = session.connected && isVerifierOnlyRoles(session.roles);
   const canLoadWorkbench =
     session.bootstrapReady && session.canOpenWorkbench && session.rolesReady && !verifierOnly;
@@ -101,22 +102,31 @@ export function WorkbenchPage() {
   const canVerifyDraft = showVerification && session.connected && session.rolesReady && !verifierOnly;
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<WorkbenchTabId>(requestedTab);
+  const editorKey = JSON.stringify([taskId, session.memberId, session.authEpoch]);
+  const [visitedTabs, setVisitedTabs] = useState<Set<WorkbenchTabId>>(() => new Set());
+  const selectTab = useCallback((tab: WorkbenchTabId, replace = false) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (tab === 'tree') next.delete('tab');
+      else next.set('tab', tab);
+      return next;
+    }, { replace });
+  }, [setSearchParams]);
   const hiddenTab = selectedTab === 'draft' && !showVerification;
   const activeTab = hiddenTab ? 'tree' : selectedTab;
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [draftNodeId, setDraftNodeId] = useState<string | null>(null);
-
   useEffect(() => {
     document.title = taskId ? `${taskId} · 证明工作台 · ProofMesh` : '证明工作台 · ProofMesh';
   }, [taskId]);
 
-  /* Reset per-task UI state when navigating between tasks. */
   useEffect(() => {
-    setSelectedTab(requestedTab);
-    setSelectedNodeId(null);
-    setDraftNodeId(null);
-  }, [taskId, requestedTab]);
+    setVisitedTabs(new Set());
+  }, [editorKey]);
+
+  useEffect(() => {
+    if (selectedTab === 'notes' || selectedTab === 'draft') {
+      setVisitedTabs((visited) => new Set(visited).add(selectedTab));
+    }
+  }, [selectedTab, editorKey]);
 
   const tasksQuery = useQuery<TaskListItem[]>({
     key: canLoadWorkbench ? `wb-tasks:${session.authEpoch}` : null,
@@ -187,15 +197,31 @@ export function WorkbenchPage() {
     navigate('/workbench');
   }, [navigate]);
 
+  const selectNode = useCallback((nodeId: string | null) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (nodeId) next.set('node', nodeId); else next.delete('node');
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   const jumpToNode = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId);
-    setSelectedTab('tree');
-  }, []);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('tab');
+      next.set('node', nodeId);
+      return next;
+    });
+  }, [setSearchParams]);
 
   const openDraftForNode = useCallback((nodeId: string) => {
-    setDraftNodeId(nodeId);
-    setSelectedTab('draft');
-  }, []);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('tab', 'draft');
+      next.set('node', nodeId);
+      return next;
+    });
+  }, [setSearchParams]);
 
   const refreshAll = () => {
     taskQuery.refresh();
@@ -327,6 +353,13 @@ export function WorkbenchPage() {
             </div>
           </div>
 
+          {taskQuery.error && task ? (
+            <p className="notice" role="alert">
+              任务刷新失败，仍显示最近成功的数据：{errorMessage(taskQuery.error)}
+              {taskQuery.updatedAt > 0 ? ` · 最近成功读取于 ${formatClock((performance.timeOrigin + taskQuery.updatedAt) / 1000)}` : ''}
+              <button type="button" className="button button-small" onClick={taskQuery.refresh}>重试</button>
+            </p>
+          ) : null}
           {taskQuery.error && !task ? (
             <section className="card empty-state" role="alert">
               <p>无法加载任务 {taskId}：{errorMessage(taskQuery.error)}</p>
@@ -349,7 +382,7 @@ export function WorkbenchPage() {
                 <SubTabs
                   tabs={subTabs}
                   value={activeTab}
-                  onChange={setSelectedTab}
+                  onChange={selectTab}
                   label="任务工作台子页"
                   idPrefix="wb-task"
                   onPrefetch={prefetchWorkbenchTab}
@@ -357,28 +390,43 @@ export function WorkbenchPage() {
               </div>
 
               <div {...subTabPanelProps('wb-task', activeTab)}>
-                <ErrorBoundary key={`${task.task_id}:${activeTab}`} label="任务工作台内容">
-                  <Suspense fallback={<TabFallback label="正在加载工作台页签…" />}>
-                    {activeTab === 'tree' ? (
+                <Suspense fallback={<TabFallback label="正在加载工作台页签…" />}>
+                  {(activeTab === 'notes' || visitedTabs.has('notes')) && (
+                    <div hidden={activeTab !== 'notes'}>
+                      <ErrorBoundary key={editorKey} label="任务笔记">
+                        <NotesTab task={task} query={notesQuery} onJumpNode={jumpToNode} onNotePosted={refreshAll} />
+                      </ErrorBoundary>
+                    </div>
+                  )}
+                  {showVerification && (activeTab === 'draft' || visitedTabs.has('draft')) && (
+                    <div hidden={activeTab !== 'draft'}>
+                      <ErrorBoundary key={editorKey} label="草稿验证">
+                        <DraftVerifyTab
+                          task={task}
+                          initialNodeId={selectedNodeId}
+                          onNodeChange={selectNode}
+                          onVerified={taskQuery.refresh}
+                        />
+                      </ErrorBoundary>
+                    </div>
+                  )}
+                  <ErrorBoundary key={`${editorKey}:${activeTab}`} label="任务工作台内容">
+                    {activeTab === 'tree' && (
                       <ProofTreeTab
+                        key={session.authEpoch}
+                        taskUpdatedAt={taskQuery.updatedAt}
                         task={task}
                         selectedNodeId={selectedNodeId}
-                        onSelectNode={setSelectedNodeId}
+                        onSelectNode={selectNode}
                         canManage={canManage}
                         canVerifyDraft={canVerifyDraft}
                         isPlannerNonOwner={isPlannerNonOwner}
                         onOpenDraft={openDraftForNode}
                         onMutated={refreshAll}
                       />
-                    ) : null}
-
-                    {activeTab === 'merged' ? <MergedProofTab task={task} /> : null}
-
-                    {activeTab === 'notes' ? (
-                      <NotesTab task={task} query={notesQuery} onJumpNode={jumpToNode} onNotePosted={refreshAll} />
-                    ) : null}
-
-                    {activeTab === 'proposals' ? (
+                    )}
+                    {activeTab === 'merged' && <MergedProofTab task={task} />}
+                    {activeTab === 'proposals' && (
                       <ProposalsPolicyTab
                         task={task}
                         proposals={pendingProposals}
@@ -387,21 +435,10 @@ export function WorkbenchPage() {
                         onJumpNode={jumpToNode}
                         onMutated={refreshAll}
                       />
-                    ) : null}
-
-                    {activeTab === 'verifications' ? (
-                      <VerificationsCreditsTab task={task} onJumpNode={jumpToNode} />
-                    ) : null}
-
-                    {activeTab === 'draft' ? (
-                      <DraftVerifyTab
-                        task={task}
-                        initialNodeId={draftNodeId ?? selectedNodeId}
-                        onVerified={taskQuery.refresh}
-                      />
-                    ) : null}
-                  </Suspense>
-                </ErrorBoundary>
+                    )}
+                    {activeTab === 'verifications' && <VerificationsCreditsTab task={task} onJumpNode={jumpToNode} />}
+                  </ErrorBoundary>
+                </Suspense>
               </div>
             </>
           )}
