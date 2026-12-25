@@ -1146,11 +1146,14 @@ describe('v2 · workbench writes', () => {
     assert.equal((await node('deep-4-side')).status, 'DECOMPOSED');
 
     // Canonical MCP update_node(action: 'dispatch')
-    const paused = await api.post('/mcp', rpc('update_node', { action: 'dispatch', task_id: task, node_ids: ['deep-6-side'], paused: true, reason: '等待复核', category: 'MANUAL' }), 'dev-planner');
-    assert.deepEqual(toolPayload(paused), { node_ids: ['deep-6-side'], paused: true, force_released: false, released_node_ids: [] });
+    const paused = await api.post('/mcp', rpc('update_node', { action: 'dispatch', task_id: task, node_ids: ['deep-6-side'], paused: true, reason: '等待复核', category: 'MANUAL', force_release: false }), 'dev-planner');
+    const pausedPayload = toolPayload(paused);
+    assert.deepEqual(pausedPayload, { node_ids: ['deep-6-side'], paused: true, force_released: false, released_node_ids: [] });
+    assert.strictEqual(typeof pausedPayload.force_released, 'boolean');
     assert.equal((await node('deep-6-side')).dispatch_paused, true);
     assert.equal((await node('deep-6-side')).pause_reason, '等待复核');
-    await api.post('/mcp', rpc('update_node', { action: 'dispatch', task_id: task, node_ids: ['deep-6-side'], paused: false }), 'dev-planner');
+    const resumed = await api.post('/mcp', rpc('update_node', { action: 'dispatch', task_id: task, node_ids: ['deep-6-side'], paused: false }), 'dev-planner');
+    assert.deepEqual(toolPayload(resumed), { node_ids: ['deep-6-side'], paused: false, force_released: false, released_node_ids: [] });
     assert.equal((await node('deep-6-side')).dispatch_paused, false);
 
     const reviewed = await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'dismiss', review_note: 'n=38 = 7+31' });
@@ -1432,7 +1435,8 @@ describe('v2 · MCP JSON-RPC (canonical v4.2 tools)', () => {
     assert.ok(!proverTools.includes('update_node') && !proverTools.includes('replan_node'));
     assert.ok(plannerTools.includes('update_node') && plannerTools.includes('replan_node'));
     assert.ok(proverTools.includes('list_work') && proverTools.includes('search_knowledge'));
-    assert.ok(plannerTools.includes('inspect_task'));
+    assert.equal(new Set(plannerTools).size, plannerTools.length, 'tools/list must not emit duplicate tool entries');
+    assert.equal(plannerTools.filter((name) => name === 'inspect_task').length, 1);
 
     // Claim an OPEN node then draft-verify on it (DEC-17 A)
     const unleasedDraft = await api.post('/mcp', rpc('submit_proof', {

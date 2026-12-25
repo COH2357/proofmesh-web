@@ -1124,6 +1124,69 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     );
   });
 
+  it('does not announce lease release when update_node(action="dispatch") returns force_released: false', async () => {
+    writeStoredToken('tok-admin');
+    const { calls } = mockHost(
+      authRoutes('admin', {
+        'POST /mcp': {
+          body: {
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    node_ids: ['deep-2-side'],
+                    paused: true,
+                    force_released: false,
+                    released_node_ids: [],
+                  }),
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    renderWorkbench('/workbench/L-deep-tree-069');
+    await screen.findByRole('heading', { level: 1, name: 'Conjectures.Goldbach.Strong.DeepCase' });
+    fireEvent.click(await screen.findByText('deep-2-side', { selector: '.wb-node-id' }, { timeout: 5000 }));
+    const inspector = screen.getByLabelText('节点详检 deep-2-side');
+
+    fireEvent.click(within(inspector).getByRole('button', { name: '暂停派发' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/暂停原因/), { target: { value: '暂缓拆解' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认暂停' }));
+
+    await waitFor(() => {
+      const mcp = calls.find(
+        (call) =>
+          call.method === 'POST' &&
+          call.path === '/mcp' &&
+          (call.body as { params?: { name?: string } })?.params?.name === 'update_node',
+      );
+      expect(mcp?.body).toMatchObject({
+        method: 'tools/call',
+        params: {
+          name: 'update_node',
+          arguments: {
+            action: 'dispatch',
+            node_ids: ['deep-2-side'],
+            paused: true,
+            category: 'MANUAL',
+            reason: '暂缓拆解',
+            force_release: false,
+          },
+        },
+      });
+    });
+
+    expect(await screen.findByText('已暂停 deep-2-side 派发')).toBeInTheDocument();
+    expect(screen.queryByText(/并已释放租约/)).not.toBeInTheDocument();
+  });
+
   it('gates Planner/Admin node controls away from Prover accounts', async () => {
     writeStoredToken('tok-prover');
     mockHost(authRoutes('prover'));
