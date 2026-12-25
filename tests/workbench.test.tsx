@@ -126,6 +126,7 @@ function makeDeepNodes(): NodeRow[] {
       version: 1,
       difficulty: 'chore',
       claimed_by: 'bob:prover-1-5e1f0c2a',
+      lease_epoch: 7,
       lease_expires_at: Math.floor(Date.now() / 1000) + 1200,
       model_id: 'kimi-k3.1-pro',
       harness: 'codex',
@@ -617,6 +618,79 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     expect(calls.some(call => call.path.endsWith('/guidance'))).toBe(false);
   });
 
+  it.each(['release', 'dispatch'])('keeps the confirmed lease epoch across a refresh for %s and refreshes after conflict', async (action) => {
+    writeStoredToken('tok-admin');
+    const task = makeDeepTaskDetail();
+    const leased = task.nodes!.find(node => node.node_id === 'deep-8-alt')!;
+    const summaryPath = '/api/tasks/L-deep-tree-069?include_proofs=0';
+    const releasePath = '/api/tasks/L-deep-tree-069/nodes/deep-8-alt/release';
+    const { calls } = mockHost(authRoutes('admin', {
+      [`GET ${summaryPath}`]: () => ({ body: task }),
+      [`POST ${releasePath}`]: { status: 409, body: { error: 'stale_lease' } },
+      'POST /mcp': { body: { result: { isError: true, content: [{ type: 'text', text: 'stale_lease' }] } } },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069');
+    fireEvent.click(await screen.findByText('deep-8-alt', { selector: '.wb-node-id' }));
+    const inspector = screen.getByLabelText('节点详检 deep-8-alt');
+    const dispatch = action === 'dispatch';
+    fireEvent.click(within(inspector).getByRole('button', { name: dispatch ? '暂停派发' : '强制释放租约' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('第 7 轮');
+    if (dispatch) {
+      fireEvent.change(within(dialog).getByLabelText(/暂停原因/), { target: { value: 'review' } });
+      fireEvent.click(within(dialog).getByRole('switch'));
+    }
+
+    // Keep the node version constant. Exercise a re-claim by the same holder as well.
+    leased.lease_epoch = 8;
+    leased.model_id = 'replacement-model';
+    if (!dispatch) leased.claimed_by = 'new-holder';
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await within(inspector).findByText(/replacement-model/)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('第 7 轮');
+    const reads = () => calls.filter(call => call.path === summaryPath).length;
+    const before = reads();
+    fireEvent.click(within(dialog).getByRole('button', { name: dispatch ? '确认暂停' : '确认强制释放' }));
+    expect(await screen.findByText(/租约已变更或过期.*重新确认/)).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    const writes = calls.filter(call => call.method === 'POST' && call.path === (dispatch ? '/mcp' : releasePath));
+    expect(writes).toHaveLength(1);
+    const guard = { expected_lease_epoch: 7 };
+    expect(writes[0].body).toMatchObject(dispatch ? { params: { arguments: { ...guard, force_release: true } } } : guard);
+    if (dispatch) {
+      expect(within(dialog).getByRole('button', { name: '确认暂停' })).toBeDisabled();
+      fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    }
+    fireEvent.click(within(inspector).getByRole('button', { name: '强制释放租约' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('第 8 轮');
+  });
+
+  it('disables both release controls on older Hosts without a lease epoch, keeping ordinary pause available', async () => {
+    writeStoredToken('tok-admin');
+    const task = makeDeepTaskDetail();
+    delete task.nodes!.find(node => node.node_id === 'deep-8-alt')!.lease_epoch;
+    const { calls } = mockHost(authRoutes('admin', {
+      ...overviewRoutes(task),
+      'POST /mcp': { body: { result: { structuredContent: { paused: true, force_released: false } } } },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069');
+    fireEvent.click(await screen.findByText('deep-8-alt', { selector: '.wb-node-id' }));
+    const inspector = screen.getByLabelText('节点详检 deep-8-alt');
+    expect(within(inspector).getByRole('button', { name: '强制释放租约' })).toBeDisabled();
+    expect(within(inspector).getByText(/缺少有效租约代次/)).toBeVisible();
+    fireEvent.click(within(inspector).getByRole('button', { name: '暂停派发' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('switch')).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: '确认暂停' })).toBeEnabled();
+    fireEvent.change(within(dialog).getByLabelText(/暂停原因/), { target: { value: 'review' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认暂停' }));
+    expect(await screen.findByText('已暂停 deep-8-alt 派发')).toBeInTheDocument();
+    expect(calls.some(call => call.path.endsWith('/release'))).toBe(false);
+    const request = calls.find(call => call.path === '/mcp')?.body;
+    expect(request).toMatchObject({ params: { arguments: { paused: true, force_release: false } } });
+    expect(request).not.toHaveProperty('params.arguments.expected_lease_epoch');
+  });
+
   it('executes guidance, routing, MCP update_node(dispatch), release lease, MCP replan_node(execute), and counterexample review for Admin/Planner', async () => {
     writeStoredToken('tok-admin');
     const { calls } = mockHost(
@@ -654,7 +728,7 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
               jsonrpc: '2.0',
               id: 1,
               result: {
-                content: [{ type: 'text', text: JSON.stringify({ node_ids: ['deep-2-side'], paused: true, force_released: true, released_node_ids: [] }) }],
+                content: [{ type: 'text', text: JSON.stringify({ node_ids: ['deep-8-alt'], paused: true, force_released: true, released_node_ids: ['deep-8-alt'] }) }],
               },
             },
           };
@@ -710,7 +784,8 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     );
 
     /* 3. Pause dispatch via canonical MCP update_node(action: 'dispatch') */
-    fireEvent.click(within(inspector).getByRole('button', { name: '暂停派发' }));
+    fireEvent.click(screen.getByText('deep-8-alt', { selector: '.wb-node-id' }));
+    fireEvent.click(within(screen.getByLabelText('节点详检 deep-8-alt')).getByRole('button', { name: '暂停派发' }));
     dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText(/暂停类别/), { target: { value: 'HARD_WALL' } });
     fireEvent.change(within(dialog).getByLabelText(/暂停原因/), { target: { value: '需要重新拆解' } });
@@ -729,7 +804,8 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
           name: 'update_node',
           arguments: {
             action: 'dispatch',
-            node_ids: ['deep-2-side'],
+            node_ids: ['deep-8-alt'],
+            expected_lease_epoch: 7,
             paused: true,
             category: 'HARD_WALL',
             reason: '需要重新拆解',
@@ -740,7 +816,9 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     });
 
     /* 4. Review counterexample */
-    fireEvent.click(within(inspector).getByRole('button', { name: '复核反例' }));
+    fireEvent.click(screen.getByText('deep-2-side', { selector: '.wb-node-id' }));
+    const reviewInspector = screen.getByLabelText('节点详检 deep-2-side');
+    fireEvent.click(within(reviewInspector).getByRole('button', { name: '复核反例' }));
     dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText(/裁决结论/), { target: { value: 'dismiss' } });
     fireEvent.change(within(dialog).getByLabelText(/复核说明/), { target: { value: '38 = 7 + 31 成立' } });
@@ -756,7 +834,7 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     );
 
     /* 5. Replan node via canonical MCP replan_node(action: 'execute', reopen mode per DEC-16 A) */
-    fireEvent.click(within(inspector).getByRole('button', { name: '重规划节点' }));
+    fireEvent.click(within(reviewInspector).getByRole('button', { name: '重规划节点' }));
     dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText(/新命题/)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: '执行重规划' }));
@@ -784,6 +862,11 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     fireEvent.click(within(leasedInspector).getByRole('button', { name: '强制释放租约' }));
     dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '确认强制释放' }));
+    await waitFor(() => expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/api/tasks/L-deep-tree-069/nodes/deep-8-alt/release',
+      body: { reason: 'workbench_force_release', expected_lease_epoch: 7 },
+    }));
     /* 7. Clear guidance and resume already-paused node deep-4-side */
     fireEvent.click(screen.getByText('deep-0', { selector: '.wb-node-id' }));
     const rootInspector = screen.getByLabelText('节点详检 deep-0');
