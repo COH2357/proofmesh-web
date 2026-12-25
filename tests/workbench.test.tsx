@@ -857,7 +857,9 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
 
     /* Non-planner sees calm permission banner when merged_source is omitted */
     writeStoredToken('tok-prover');
-    mockHost(authRoutes('prover'));
+    mockHost(authRoutes('prover', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=1': { body: makeDeepTaskDetail() },
+    }));
     renderWorkbench('/workbench/L-deep-tree-069');
     fireEvent.click(await screen.findByRole('tab', { name: /合并证明/ }));
     expect(await screen.findByText('当前身份无权查看完整合并源码')).toBeInTheDocument();
