@@ -787,8 +787,10 @@ function VersionedSettingCardBody({
   // Keep the original value and version together, even if a refetch observes
   // the same value at a newer version. Only an explicit reapply changes the base.
   const [edit, setEdit] = useState<{ base: RuntimeSettingValue; draft: string | boolean } | null>(null);
-  const [saved, setSaved] = useState<{ previous: RuntimeSettingValue; next: RuntimeSettingValue } | null>(null);
-  const current = saved?.previous === entry ? saved.next : entry;
+  const baselineKey = JSON.stringify([entry.value, entry.version ?? null, entry.overridden]);
+  const [saved, setSaved] = useState<{ previous: string; next: RuntimeSettingValue } | null>(null);
+  if (saved && saved.previous !== baselineKey) setSaved(null);
+  const current = saved?.next ?? entry;
   const base = edit?.base ?? current;
   const changed =
     edit !== null &&
@@ -811,6 +813,8 @@ function VersionedSettingCardBody({
 
   const writeValue = async (value: unknown) => {
     if (busy) return;
+    // Even a reset without a draft needs a frozen base through a 409 refresh.
+    if (!edit) setEdit({ base, draft });
     setBusy(true);
     setLocalError(null);
     setConflict(null);
@@ -818,7 +822,7 @@ function VersionedSettingCardBody({
       const updated = await commands.updateSetting(client, { key: settingKey, expected, value });
       // A follow-up edit may begin before the post-save GET completes.
       setSaved({
-        previous: entry,
+        previous: baselineKey,
         next: {
           ...base,
           value: updated && typeof updated === 'object' && 'value' in updated ? updated.value : value ?? base.startup,
@@ -837,6 +841,7 @@ function VersionedSettingCardBody({
         // may already have moved on from the last version shown in the card.
         onReload();
       } else {
+        if (!edit) setEdit(null);
         const msg = errorMessage(err);
         setLocalError(msg);
         toast.show(`保存设置失败：${msg}`, { tone: 'error' });
@@ -872,6 +877,7 @@ function VersionedSettingCardBody({
 
   const handleReload = () => {
     setEdit(null);
+    setSaved(null);
     setConflict(null);
     setLocalError(null);
     onReload();
@@ -998,8 +1004,8 @@ function ControlSettingCard({
   const formatDraft = (val: unknown): string | boolean =>
     control.boolean ? Boolean(val) : control.json ? JSON.stringify(val, null, 2) : String(val ?? '');
 
-  const expectedToken = control.version ?? control.value;
-  const baselineKey = JSON.stringify([control.value, control.version ?? null]);
+  const expectedToken = typeof control.version === 'number' ? control.version : control.value;
+  const baselineKey = JSON.stringify([control.value, control.version ?? null, Boolean(control.overridden)]);
   const [syncedKey, setSyncedKey] = useState(baselineKey);
   const [expected, setExpected] = useState<unknown>(expectedToken);
   const [draft, setDraft] = useState<string | boolean>(() => formatDraft(control.value));
@@ -1008,13 +1014,11 @@ function ControlSettingCard({
   const [conflict, setConflict] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  if (baselineKey !== syncedKey) {
+  if (!dirty && !busy && !conflict && baselineKey !== syncedKey) {
     setSyncedKey(baselineKey);
-    if (!dirty && !busy) {
-      setExpected(expectedToken);
-      setDraft(formatDraft(control.value));
-      setConflict(null);
-    }
+    setExpected(expectedToken);
+    setDraft(formatDraft(control.value));
+    setConflict(null);
   }
 
   const writeValue = async (value: unknown) => {
@@ -1025,6 +1029,7 @@ function ControlSettingCard({
     try {
       await commands.updateSetting(client, { key: control.key, expected, value });
       setDirty(false);
+      if (value === null) setDraft(formatDraft(control.startup));
       toast.show(`${control.label} 已更新`, { tone: 'success' });
       onSaved();
     } catch (err) {
@@ -1063,7 +1068,8 @@ function ControlSettingCard({
 
   const handleReload = () => {
     setDirty(false);
-    setExpected(control.version ?? control.value);
+    setSyncedKey(baselineKey);
+    setExpected(expectedToken);
     setDraft(formatDraft(control.value));
     setConflict(null);
     setLocalError(null);
@@ -1173,10 +1179,7 @@ function ControlSettingCard({
             type="button"
             className="button button-small button-quiet"
             disabled={busy || !control.overridden}
-            onClick={() => {
-              setDirty(false);
-              void writeValue(null);
-            }}
+            onClick={() => void writeValue(null)}
           >
             恢复启动值
           </button>
