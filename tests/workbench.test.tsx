@@ -1339,9 +1339,11 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(requests[1].arguments).toEqual({ job_id: 'job_example' });
   });
 
-  async function submitPendingDraft(task = makeDeepTaskDetail(), lookupEpoch = 5) {
+  async function submitPendingDraft(task = makeDeepTaskDetail(), lookupEpoch = 5, legacySummary = false) {
     writeStoredToken('tok-prover');
     const job = { job_id: 'job_original', node_id: 'deep-8-alt', node_version: 1, lease_epoch: 5 };
+    const leased = task.nodes!.find((item) => item.node_id === job.node_id)!;
+    Object.assign(leased, { lease_epoch: legacySummary ? undefined : job.lease_epoch });
     mockHost(authRoutes('prover', {
       'GET /api/tasks/L-deep-tree-069?include_proofs=0': { body: task },
       'POST /mcp': (init) => {
@@ -1425,11 +1427,10 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(screen.queryByText('草稿验证 · 编译通过')).toBeNull();
   });
 
-  it.each([{ version: 2 }, { lease_epoch: 6 }])('isolates an outstanding job after a task refresh changes %j', async (change) => {
+  it.each([{ version: 2 }, { lease_epoch: 6 }, { lease_expires_at: 4_102_444_800 }])('isolates an outstanding job after a task refresh changes %j', async (change) => {
     const task = makeDeepTaskDetail();
     const node = task.nodes!.find((item) => item.node_id === 'deep-8-alt')!;
-    Object.assign(node, { lease_epoch: 5 });
-    const { job, editor } = await submitPendingDraft(task);
+    const { job, editor } = await submitPendingDraft(task, 5, 'lease_expires_at' in change);
     Object.assign(node, change);
     fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
     await waitFor(() => expect(editor).toBeEnabled());
