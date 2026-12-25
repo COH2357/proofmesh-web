@@ -3,7 +3,7 @@ import { useLayoutEffect } from 'react';
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminOverview, InviteRecord, TokenRecord } from '../src/api/types';
+import type { AdminOverview, TokenRecord } from '../src/api/types';
 import { ConfirmProvider, ToastProvider } from '../src/components/ui';
 import { useSession, SessionProvider, writeStoredToken } from '../src/core/session';
 import { ConfigTab } from '../src/features/admin/ConfigTab';
@@ -306,7 +306,10 @@ describe('AdminPage access gate', () => {
     renderAdmin('/admin');
 
     expect(await screen.findByText('请使用管理员身份登录')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /使用 GitHub 登录/ })).toHaveAttribute('href', '/auth/github/start');
+    expect(screen.getByRole('link', { name: /使用 GitHub 登录/ })).toHaveAttribute(
+      'href',
+      '/auth/github/start?next=%2Fauth%2Fgithub%2Faccount%23welcome',
+    );
     expect(screen.getByRole('link', { name: '返回首页' })).toHaveAttribute('href', '/');
     expect(calls.some((call) => call.path.startsWith('/api/admin'))).toBe(false);
   });
@@ -350,7 +353,7 @@ describe('Tab 1: Overview & operations', () => {
     expect(table.getByRole('row', { name: 'L2 未上报 —' })).toBeVisible();
   });
 
-  it('renders overview metrics, toggles maintenance with {enabled} after confirm, and triggers hot reload', async () => {
+  it('renders overview metrics, toggles maintenance with {enabled} after confirm, and displays read-only restart notice', async () => {
     let maintEnabled = false;
     const { calls } = mockHost(
       adminBaseRoutes({
@@ -358,8 +361,8 @@ describe('Tab 1: Overview & operations', () => {
           body: sampleOverview({
             config: {
               ...sampleOverview().config,
-              reload_supported: true,
-              reload_status: 'applied',
+              reload_supported: false,
+              reload_status: 'unsupported',
             },
             maintenance: { enabled: maintEnabled, updated_at: NOW },
           }),
@@ -369,7 +372,6 @@ describe('Tab 1: Overview & operations', () => {
           maintEnabled = parsed.enabled;
           return { body: { enabled: maintEnabled, updated_at: NOW } };
         },
-        'POST /api/admin/reload': { body: { ok: true, reload_status: 'applied', reloads: 2 } },
       }),
     );
 
@@ -378,7 +380,6 @@ describe('Tab 1: Overview & operations', () => {
     expect(await screen.findByText('v3.0.0-test')).toBeInTheDocument();
     expect(screen.getByText('ProofMesh.Shared')).toBeInTheDocument();
     expect(screen.getByText('2 个节点连续失败，需要 Planner 复查。')).toBeInTheDocument();
-    expect(screen.getByText(/待审批 GitHub 绑定申请（1 条）/)).toBeInTheDocument();
 
     /* Maintenance mode toggle: confirm modal -> POST { enabled: true } */
     fireEvent.click(screen.getByRole('button', { name: '开启维护模式' }));
@@ -390,23 +391,13 @@ describe('Tab 1: Overview & operations', () => {
       expect(maintCall?.body).toEqual({ enabled: true });
     });
     expect(await screen.findByText('维护模式已开启', { selector: '.badge' })).toBeInTheDocument();
-
-    /* Hot config reload: confirm modal -> POST /api/admin/reload */
-    fireEvent.click(screen.getByRole('button', { name: '热重载配置' }));
-    const reloadDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(reloadDialog).getByRole('button', { name: '确认重载' }));
-
-    await waitFor(() => {
-      expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/reload')).toBe(true);
-    });
-    const reloadMessages = await screen.findAllByText(/配置热重载完成：已载入（累计第 2 次）/);
-    expect(reloadMessages.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('button', { name: '热重载配置' })).not.toBeInTheDocument();
+    expect(screen.getByText(/当前纯 Rust pm-host 不支持运行期热重载/)).toBeInTheDocument();
   });
 
   it('falls back to overview on invalid ?tab and switches tabs via SubTabs', async () => {
     mockHost(
       adminBaseRoutes({
-        '/api/admin/invites': { body: [] },
         '/api/admin/tokens': { body: [] },
       }),
     );
@@ -414,61 +405,10 @@ describe('Tab 1: Overview & operations', () => {
     renderAdmin('/admin?tab=unknown-tab');
 
     expect(await screen.findByText('v3.0.0-test')).toBeInTheDocument();
-    const accessTab = screen.getByRole('tab', { name: '邀请与令牌' });
+    const accessTab = screen.getByRole('tab', { name: '成员令牌' });
     fireEvent.click(accessTab);
     expect(accessTab).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('heading', { name: '生成新邀请码' })).toBeInTheDocument();
-  });
-
-  it('hides hot reload button for pure Rust pm-host (reload_supported false or omitted)', async () => {
-    mockHost(
-      adminBaseRoutes({
-        '/api/admin/overview': () => ({
-          body: sampleOverview({
-            config: {
-              ...sampleOverview().config,
-              reload_supported: false,
-              reload_status: 'unsupported',
-            },
-          }),
-        }),
-      }),
-    );
-
-    renderAdmin('/admin?tab=overview');
-    expect(await screen.findByText('v3.0.0-test')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '热重载配置' })).not.toBeInTheDocument();
-    expect(screen.getByText(/当前纯 Rust pm-host 不支持运行期热重载/)).toBeInTheDocument();
-    expect(screen.getByText('需重启生效')).toBeInTheDocument();
-  });
-
-  it('disables hot reload gracefully when POST /api/admin/reload answers 501 or 404', async () => {
-    mockHost(
-      adminBaseRoutes({
-        '/api/admin/overview': () => ({
-          body: sampleOverview({
-            config: {
-              ...sampleOverview().config,
-              reload_supported: true,
-              reload_status: 'applied',
-            },
-          }),
-        }),
-        'POST /api/admin/reload': { status: 501, body: { error: 'reload_not_supported' } },
-      }),
-    );
-
-    renderAdmin('/admin?tab=overview');
-    expect(await screen.findByText('v3.0.0-test')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '热重载配置' }));
-    const reloadDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(reloadDialog).getByRole('button', { name: '确认重载' }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: '热重载配置' })).not.toBeInTheDocument();
-    });
-    const notices = await screen.findAllByText(/当前 Host 不支持配置热重载/);
-    expect(notices.length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByRole('heading', { name: '成员令牌' })).toBeInTheDocument();
   });
 
   it('renders clear capability-group hint when GET /api/admin/overview or /api/verifiers answers 404', async () => {
@@ -476,7 +416,6 @@ describe('Tab 1: Overview & operations', () => {
       adminBaseRoutes({
         '/api/admin/overview': { status: 404, body: { error: 'route_not_taken_over' } },
         '/api/verifiers': { status: 404, body: { error: 'route_not_taken_over' } },
-        '/api/admin/verifiers/health-events': { status: 404, body: { error: 'route_not_taken_over' } },
       }),
     );
 
@@ -496,45 +435,14 @@ describe('Admin panel error boundary', () => {
     mockHost(adminBaseRoutes({ '/api/admin/overview': { body: badOverview } }));
     renderAdmin('/admin?tab=config');
     expect(await screen.findByText(/管理员控制台内容渲染失败/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: '邀请与令牌' }));
+    fireEvent.click(screen.getByRole('tab', { name: '成员令牌' }));
     await waitFor(() => expect(screen.queryByText(/管理员控制台内容渲染失败/)).toBeNull());
     fireEvent.click(screen.getByRole('tab', { name: '公告与设置' }));
     expect(await screen.findByText(/管理员控制台内容渲染失败/)).toBeInTheDocument();
   });
 });
 
-describe('Tab 2: Invites & tokens (web#78)', () => {
-  const sampleInvites: InviteRecord[] = [
-    {
-      invite_id: 'inv_alpha01',
-      code_hint: 'pmi_…ha01',
-      role: 'prover',
-      roles: ['prover'],
-      max_uses: 20,
-      uses_count: 2,
-      expires_at: NOW + 86400,
-      created_by: 'ada',
-      created_at: NOW - 86400,
-      revoked_at: null,
-      note: '第一批成员',
-      active: true,
-    },
-    {
-      invite_id: 'inv_beta02',
-      code_hint: 'pmi_…ta02',
-      role: 'planner',
-      roles: ['planner'],
-      max_uses: 1,
-      uses_count: 0,
-      expires_at: NOW + 3600,
-      created_by: 'ada',
-      created_at: NOW - 7200,
-      revoked_at: null,
-      note: '高级链接',
-      active: true,
-    },
-  ];
-
+describe('Tab 2: Member tokens (web#78, invites retired in v4)', () => {
   const sampleTokens: TokenRecord[] = [
     {
       token_id: 'tok_dyn1',
@@ -545,7 +453,6 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
       active: true,
       source: 'dynamic',
       created_at: NOW - 86400,
-      invite_id: 'inv_alpha01',
     },
     {
       token_id: 'tok_dyn2',
@@ -557,7 +464,6 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
       active: true,
       source: 'dynamic',
       created_at: NOW - 7200,
-      invite_id: null,
     },
     {
       token_id: null,
@@ -568,41 +474,15 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
       active: true,
       source: 'static',
       created_at: null,
-      invite_id: null,
     },
   ];
 
-  it('creates an invite (201) with one-time secret card, revokes invite, filters tokens+invites with web#78 rules, handles trust/revoke and token_id=null', async () => {
-    const invites = [...sampleInvites];
+  it('filters tokens with web#78 rules, handles trust/revoke and token_id=null, and never calls retired invites', async () => {
     const tokens = sampleTokens.map((t) => ({ ...t, roles: [...t.roles] }));
 
     const { calls } = mockHost(
       adminBaseRoutes({
-        '/api/admin/invites': () => ({ body: invites }),
         '/api/admin/tokens': () => ({ body: tokens }),
-        'POST /api/admin/invites': () => ({
-          status: 201,
-          body: {
-            invite_id: 'inv_new01',
-            code: 'pmi_secret_once_9999',
-            code_hint: 'pmi_…9999',
-            role: 'prover',
-            roles: ['prover'],
-            max_uses: 5,
-            uses_count: 0,
-            expires_at: NOW + 3600 * 12,
-            created_by: 'ada',
-            created_at: NOW,
-            revoked_at: null,
-            note: '测试批',
-            active: true,
-            url: '/join#invite?code=pmi_secret_once_9999&scope=prover',
-          },
-        }),
-        'POST /api/admin/invites/inv_beta02/revoke': () => {
-          invites[1] = { ...invites[1], active: false, revoked_at: NOW };
-          return { body: invites[1] };
-        },
         'POST /api/admin/tokens/tok_dyn2/trust': (init) => {
           const { trusted } = JSON.parse(String(init?.body)) as { trusted: boolean };
           tokens[1].roles = trusted ? ['verifier', 'trusted_verifier'] : ['verifier'];
@@ -617,34 +497,8 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
 
     renderAdmin('/admin?tab=access');
 
-    /* Wait for tables to populate */
-    expect(await screen.findByText('pmi_…ha01')).toBeInTheDocument();
-    expect(screen.getByText('pm_…e2f3')).toBeInTheDocument();
-
-    const scopes = within(screen.getByRole('group', { name: '邀请码角色' }));
-    expect(scopes.getAllByRole('radio')).toHaveLength(2);
-    fireEvent.click(scopes.getByRole('radio', { name: /Planner/ }));
-    expect(screen.getByLabelText('最大使用次数')).toHaveValue(1);
-    expect(scopes.getByRole('radio', { name: /Prover/ })).not.toBeChecked();
-    fireEvent.click(scopes.getByRole('radio', { name: /Prover/ }));
-    fireEvent.change(screen.getByLabelText('备注'), { target: { value: '成'.repeat(81) } });
-    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
-    expect(await screen.findByText(/备注不能超过 240/)).toBeInTheDocument();
-
-    /* Create invite (201) -> shows one-time secret card + full join URL + CopyButton */
-    fireEvent.change(screen.getByLabelText('最大使用次数'), { target: { value: '5' } });
-    fireEvent.change(screen.getByLabelText('有效期（小时）'), { target: { value: '12' } });
-    fireEvent.change(screen.getByLabelText('备注'), { target: { value: '测试批' } });
-    fireEvent.click(screen.getByRole('button', { name: '生成邀请码' }));
-
-    expect(await screen.findByText('pmi_secret_once_9999')).toBeInTheDocument();
-    const issued = calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/invites');
-    expect(issued.map((c) => c.body)).toEqual([
-      { role: 'prover', roles: ['prover'], max_uses: 5, expires_hours: 12, note: '测试批' },
-    ]);
-    expect(screen.getByText(/\/join#invite\?code=pmi_secret_once_9999&scope=prover/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '复制邀请码' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '复制邀请链接' })).toBeInTheDocument();
+    expect(await screen.findByText('pm_…e2f3')).toBeInTheDocument();
+    expect(calls.some((c) => c.path.includes('/api/admin/invites'))).toBe(false);
 
     /* Static token with token_id === null must have disabled action buttons */
     const tokensRegion = screen.getByRole('region', { name: '成员令牌列表' });
@@ -665,14 +519,7 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
     });
 
     const searchInput = screen.getByRole('searchbox', { name: '按成员 ID 搜索令牌' });
-    const inviteInput = screen.getByRole('searchbox', { name: '按兑换成员 ID 搜索邀请码' });
     fireEvent.change(searchInput, { target: { value: '  CHeN  ' } });
-
-    const invitesRegion = screen.getByRole('region', { name: '邀请码列表' });
-    expect(within(invitesRegion).getByText('pmi_…ta02')).toBeInTheDocument();
-    fireEvent.change(inviteInput, { target: { value: ' ChE ' } });
-    expect(within(invitesRegion).getByText('pmi_…ha01')).toBeInTheDocument();
-    expect(within(invitesRegion).queryByText('pmi_…ta02')).not.toBeInTheDocument();
     expect(within(tokensRegion).getByText('chen')).toBeInTheDocument();
     expect(within(tokensRegion).queryByText('eli')).not.toBeInTheDocument();
 
@@ -685,19 +532,6 @@ describe('Tab 2: Invites & tokens (web#78)', () => {
     fireEvent.click(screen.getByRole('button', { name: '清空按成员 ID 搜索令牌' }));
     expect(searchInput).toHaveValue('');
     expect(searchInput).toHaveFocus();
-    expect(inviteInput).toHaveValue(' ChE ');
-    fireEvent.click(screen.getByRole('button', { name: '清空按兑换成员 ID 搜索邀请码' }));
-    expect(inviteInput).toHaveFocus();
-    expect(within(invitesRegion).getByText('pmi_…ta02')).toBeInTheDocument();
-
-    /* Revoke invite via confirm */
-    const betaRow = within(invitesRegion).getByText('pmi_…ta02').closest('tr')!;
-    fireEvent.click(within(betaRow).getByRole('button', { name: '撤销' }));
-    const inviteDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(inviteDialog).getByRole('button', { name: '确认撤销' }));
-    await waitFor(() => {
-      expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/invites/inv_beta02/revoke')).toBe(true);
-    });
 
     /* Revoke dynamic token via confirm */
     const chenRow = within(tokensRegion).getByText('chen').closest('tr')!;
@@ -1449,7 +1283,7 @@ describe('Tab 4: Verifiers & health events', () => {
     else expect(screen.queryByText(/· V 0/)).toBeNull();
   });
 
-  it('renders verifiers pool, health events stream, and applies/lifts cooldown via Modal', async () => {
+  it('renders verifiers pool without calling retired health-events or cooldown routes', async () => {
     const { calls } = mockHost(
       adminBaseRoutes({
         '/api/admin/overview': {
@@ -1504,22 +1338,6 @@ describe('Tab 4: Verifiers & health events', () => {
             ],
           },
         },
-        '/api/admin/verifiers/health-events': {
-          body: {
-            events: [
-              {
-                id: 11,
-                worker_id: 'worker-02',
-                at: NOW - 600,
-                event: 'WORKER_MANUAL_COOLDOWN',
-                reason: 'toolchain drift',
-              },
-            ],
-          },
-        },
-        'POST /api/admin/verifiers/cooldown': (init) => ({
-          body: { id: 12, at: NOW, event: 'WORKER_MANUAL_COOLDOWN', ...(JSON.parse(String(init?.body)) as object) },
-        }),
       }),
     );
 
@@ -1555,43 +1373,7 @@ describe('Tab 4: Verifiers & health events', () => {
     fireEvent.change(filter, { target: { value: 'no-such-worker' } });
     expect(await within(workersTable).findByText('没有匹配的结果')).toBeVisible();
     expect(within(workersTable).queryByText(/旧接口返回空池/)).toBeNull();
-    fireEvent.change(filter, { target: { value: '' } });
-
-
-    const eventsTable = screen.getByRole('region', { name: '验证节点健康事件' });
-    expect(await within(eventsTable).findByText('toolchain drift')).toBeInTheDocument();
-
-    /* Set cooldown on worker-01 via Modal */
-    const row1 = within(workersTable).getByText('worker-01').closest('tr')!;
-    fireEvent.click(within(row1).getByRole('button', { name: '设置冷静期' }));
-
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('冷静时长（秒）'), { target: { value: '300' } });
-    fireEvent.change(within(dialog).getByLabelText('操作原因'), { target: { value: '排查 OOM' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认设置冷静期' }));
-
-    await waitFor(() => {
-      const cdCall = calls.find((c) => c.method === 'POST' && c.path === '/api/admin/verifiers/cooldown');
-      expect(cdCall?.body).toEqual({
-        worker_id: 'worker-01',
-        duration_seconds: 300,
-        reason: '排查 OOM',
-        scope: 'worker',
-      });
-    });
-
-    /* Lift cooldown on worker-02 via Modal (duration_seconds: null) */
-    const row2 = within(workersTable).getByText('worker-02').closest('tr')!;
-    fireEvent.click(within(row2).getByRole('button', { name: '解除冷静期' }));
-    const liftDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(liftDialog).getByRole('button', { name: '确认解除' }));
-
-    await waitFor(() => {
-      const liftCall = calls
-        .filter((c) => c.method === 'POST' && c.path === '/api/admin/verifiers/cooldown')
-        .find((c) => (c.body as Record<string, unknown>).worker_id === 'worker-02');
-      expect(liftCall?.body).toMatchObject({ worker_id: 'worker-02', duration_seconds: null });
-    });
+    expect(calls.some((c) => c.path.includes('health-events') || c.path.includes('cooldown'))).toBe(false);
   });
 
   it('prioritizes explicit quarantine and overview dispatch pause over stale verifier pool snapshots', async () => {
@@ -1805,7 +1587,12 @@ describe('Tab 5: GitHub team management', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(githubPosts(calls, 'roles').map((c) => c.body)).toEqual([
-      { action: 'roles', github_id: 4410, member_id: 'bob', roles: ['prover', 'trusted_verifier'] },
+      {
+        action: 'roles',
+        github_id: 4410,
+        roles: ['prover', 'trusted_verifier'],
+        expected_roles: ['prover', 'draft_verifier'],
+      },
     ]);
     expect(calls.some((call) => call.path === '/api/admin/github/promote-verifier')).toBe(false);
     expect(calls.some((call) => call.method === 'GET' && call.path === '/api/admin/github')).toBe(false);
@@ -1834,37 +1621,15 @@ describe('Tab 5: GitHub team management', () => {
     expect(githubPosts(calls, 'roles')).toHaveLength(1);
   });
 
-  it('approves pending requests with confirm, searches bound members, and adjusts/disables members', async () => {
-    const { state, calls } = mockGithubTeam(
-      [
-        { login: 'proofsmith', github_id: 4410, member_id: 'bob', roles: ['prover'] },
-        { login: 'ada-lovelace', github_id: 1815, member_id: 'ada', roles: ['admin', 'planner'] },
-      ],
-      {
-        requests: [
-          { login: 'octocat', github_id: 583231, member_id: 'octo', roles: ['prover'], request_id: 'req_7' },
-        ],
-      },
-    );
+  it('searches bound members and adjusts/disables members with expected_roles CAS and handles 409', async () => {
+    const { state, calls } = mockGithubTeam([
+      { login: 'proofsmith', github_id: 4410, member_id: 'bob', roles: ['prover'] },
+      { login: 'ada-lovelace', github_id: 1815, member_id: 'ada', roles: ['admin', 'planner'] },
+    ]);
 
     renderAdmin('/admin?tab=github');
 
-    expect(await screen.findByText('@octocat')).toBeInTheDocument();
-    expect(screen.getByText('octo')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '批准' }));
-    const approveDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(approveDialog).getByRole('button', { name: '批准绑定' }));
-    await waitFor(() => {
-      expect(githubPosts(calls, 'approve')[0]?.body).toEqual({
-        action: 'approve',
-        github_id: 583231,
-        request_id: 'req_7',
-        member_id: 'octo',
-      });
-    });
-
-    const searchInput = screen.getByRole('searchbox', { name: '搜索 GitHub 团队成员' });
+    const searchInput = await screen.findByRole('searchbox', { name: '搜索 GitHub 团队成员' });
     fireEvent.change(searchInput, { target: { value: 'proofsmith' } });
 
     const membersRegion = screen.getByRole('region', { name: '已绑定 GitHub 成员' });
@@ -1876,10 +1641,11 @@ describe('Tab 5: GitHub team management', () => {
     fireEvent.change(within(roleDialog).getByLabelText('成员主角色'), { target: { value: 'planner' } });
     fireEvent.click(within(roleDialog).getByRole('button', { name: '保存角色' }));
     await waitFor(() => {
-      expect(githubPosts(calls, 'roles')[0]?.body).toMatchObject({
+      expect(githubPosts(calls, 'roles')[0]?.body).toEqual({
         action: 'roles',
         github_id: 4410,
         roles: ['planner'],
+        expected_roles: ['prover'],
       });
     });
 
@@ -1888,7 +1654,11 @@ describe('Tab 5: GitHub team management', () => {
     expect(within(removeDialog).getByText(/注销其登录会话，清空角色/)).toBeInTheDocument();
     fireEvent.click(within(removeDialog).getByRole('button', { name: '确认停用' }));
     await waitFor(() => {
-      expect(githubPosts(calls, 'remove')[0]?.body).toMatchObject({ action: 'remove', github_id: 4410 });
+      expect(githubPosts(calls, 'remove')[0]?.body).toEqual({
+        action: 'remove',
+        github_id: 4410,
+        expected_roles: ['planner'],
+      });
     });
     await waitFor(() =>
       expect(state.members.find((m) => m.github_id === 4410)?.roles).toEqual([]),
@@ -2175,10 +1945,8 @@ describe('Tab 5: GitHub team management', () => {
   it('keeps the rendered report when an overview refetch fails', async () => {
     const github = {
       deadline: null,
-      requests: [
-        { login: 'octocat', github_id: 583231, member_id: 'octo', roles: '["prover"]', request_id: 'req_7' },
-      ],
-      members: [],
+      requests: [],
+      members: [{ login: 'octocat', github_id: 583231, member_id: 'octo', roles: ['prover'] }],
       legacy: [],
       audit: [],
     };
@@ -2202,9 +1970,44 @@ describe('Tab 5: GitHub team management', () => {
 });
 
 describe('Tab 6: Goldbach sync & catalogue', () => {
-  it('renders plan + catalogue, opens gap detail modal, creates catalogue task, and updates policy', async () => {
+  it.each([
+    ['generic non-Goldbach core+admin-control Host', ['health', 'runtime', 'live', 'tiers', 'notices', 'tasks', 'metrics', 'mcp', 'planner', 'admin-control']],
+    ['missing capabilities manifest', undefined],
+  ])('hides Goldbach tab and clamps ?tab=goldbach to overview on %s (X02 SEAM-04)', async (_label, capabilities) => {
     const { calls } = mockHost(
       adminBaseRoutes({
+        'GET /api/web/bootstrap': {
+          body: {
+            github_enabled: true,
+            github_username: 'ada-lovelace',
+            github_bound: true,
+            installer_origin: null,
+            ...(capabilities ? { capabilities } : {}),
+          },
+        },
+      }),
+    );
+
+    renderAdmin('/admin?tab=goldbach');
+
+    expect(await screen.findByText('当前站点未启用 Goldbach 同步能力组，已返回总览页。')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Goldbach 同步' })).toBeNull();
+    expect(screen.getByRole('tab', { name: '总览与运维' })).toHaveAttribute('aria-selected', 'true');
+    expect(calls.some((c) => c.path.startsWith('/api/admin/goldbach'))).toBe(false);
+  });
+
+  it('renders plan + catalogue, opens source-only gap detail modal (BLIND-J1B-03), creates catalogue task, and updates policy', async () => {
+    const { calls } = mockHost(
+      adminBaseRoutes({
+        'GET /api/web/bootstrap': {
+          body: {
+            github_enabled: true,
+            github_username: 'ada-lovelace',
+            github_bound: true,
+            installer_origin: null,
+            capabilities: ['admin-control', 'sync-health'],
+          },
+        },
         '/api/admin/goldbach': {
           body: {
             account: 'proofmesh-gateway',
@@ -2226,22 +2029,8 @@ describe('Tab 6: Goldbach sync & catalogue', () => {
             status: 'MERGED',
             submit_format: 'source',
             merge_version: 3,
-            certificate_ready: true,
             frozen_statement: 'theorem weak_goldbach : True := trivial',
             source: 'theorem weak_goldbach : True := by trivial',
-            progress: { verified_leaves: 4, total_leaves: 4, open_nodes: 0, leased_nodes: 0 },
-          },
-        },
-        '/api/admin/goldbach/L-task-001?submit_format=kproof': {
-          body: {
-            task_id: 'L-task-001',
-            module_name: 'Conjectures.Goldbach.Weak',
-            status: 'MERGED',
-            submit_format: 'kproof',
-            merge_version: 3,
-            certificate_ready: true,
-            frozen_statement: 'theorem weak_goldbach : True := trivial',
-            source: '-- kproof payload',
             progress: { verified_leaves: 4, total_leaves: 4, open_nodes: 0, leased_nodes: 0 },
           },
         },
@@ -2261,16 +2050,13 @@ describe('Tab 6: Goldbach sync & catalogue', () => {
     expect(await within(catalogueRegion).findByText('L-task-001')).toBeInTheDocument();
     expect(within(catalogueRegion).getByText('L-task-008')).toBeInTheDocument();
 
-    /* Open gap detail modal & switch format */
+    /* Open gap detail modal: source-only, no dead kproof toggle or certificate badge */
     fireEvent.click(within(catalogueRegion).getByRole('button', { name: 'L-task-001' }));
     const gapDialog = await screen.findByRole('dialog');
     expect(await within(gapDialog).findByText('Conjectures.Goldbach.Weak')).toBeInTheDocument();
-    expect(within(gapDialog).getByText('证书就绪')).toBeInTheDocument();
-
-    fireEvent.click(within(gapDialog).getByRole('button', { name: 'kproof（证书）' }));
-    await waitFor(() => {
-      expect(calls.some((c) => c.path === '/api/admin/goldbach/L-task-001?submit_format=kproof')).toBe(true);
-    });
+    expect(within(gapDialog).queryByRole('button', { name: /kproof/ })).toBeNull();
+    expect(within(gapDialog).queryByText(/证书就绪|证书未就绪/)).toBeNull();
+    expect(calls.some((c) => c.path === '/api/admin/goldbach/L-task-001?submit_format=source')).toBe(true);
     const closeButtons = within(gapDialog).getAllByRole('button', { name: '关闭' });
     fireEvent.click(closeButtons[closeButtons.length - 1]);
 

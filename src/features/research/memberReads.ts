@@ -1,4 +1,4 @@
-import { paths, type Reader } from '@/api/endpoints';
+import { reads, type Reader } from '@/api/endpoints';
 import type { ProjectVisibility } from '@/api/types';
 import { retryTransientRead } from '@/core/retry';
 import {
@@ -11,13 +11,17 @@ import {
  * private projects stay 404 for callers outside their member list. The parsers
  * only trust fields the Host contract guarantees and never infer membership. */
 
-export function readMemberJson(client: Reader, signal: AbortSignal, path: string) {
+function retryMemberRead(
+  read: (options: { signal: AbortSignal; timeoutMs: number; noCache: boolean }) => Promise<unknown>,
+  signal: AbortSignal,
+): Promise<unknown> {
   return retryTransientRead(
-    (attempt) => client.get<unknown>(path, {
-      signal: attempt,
-      timeoutMs: RESEARCH_PROJECTS_TIMEOUT_MS,
-      noCache: true,
-    }),
+    (attempt) =>
+      read({
+        signal: attempt,
+        timeoutMs: RESEARCH_PROJECTS_TIMEOUT_MS,
+        noCache: true,
+      }),
     signal,
     { attempts: RESEARCH_PROJECTS_MAX_ATTEMPTS, delaysMs: RESEARCH_PROJECTS_RETRY_DELAYS_MS },
   );
@@ -93,7 +97,7 @@ export async function readProjectList(
   signal: AbortSignal,
   after?: string,
 ): Promise<ProjectPage> {
-  const data = await readMemberJson(client, signal, paths.memberProjects(after));
+  const data = await retryMemberRead((opts) => reads.memberProjects(client, after, opts), signal);
   if (record(data) && Array.isArray(data.items)) {
     const items: ProjectSummary[] = [];
     for (const raw of data.items) {
@@ -113,7 +117,7 @@ export async function readProjectDetail(
   signal: AbortSignal,
   projectId: string,
 ): Promise<ProjectDetail> {
-  const data = await readMemberJson(client, signal, paths.memberProject(projectId));
+  const data = await retryMemberRead((opts) => reads.memberProject(client, projectId, opts), signal);
   const summary = parseProjectSummary(data);
   if (
     summary &&
@@ -234,7 +238,7 @@ export async function readWorkList(
   projectId: string,
   after?: string,
 ): Promise<WorkPage> {
-  const data = await readMemberJson(client, signal, paths.memberWorkList(projectId, after));
+  const data = await retryMemberRead((opts) => reads.memberWorkList(client, projectId, after, opts), signal);
   const page = record(data) && Array.isArray(data.items)
     ? workPage(data.items, data.next_after, after, projectId, false)
     : null;
@@ -248,7 +252,7 @@ export async function readWorkDetail(
   projectId: string,
   workId: string,
 ): Promise<WorkDetail> {
-  const data = await readMemberJson(client, signal, paths.memberWorkDetail(projectId, workId));
+  const data = await retryMemberRead((opts) => reads.memberWorkDetail(client, projectId, workId, opts), signal);
   const bad = new Error('工作详情响应格式不符合 v4 契约，请确认 Host 版本。');
   if (!record(data) || data.project_id !== projectId || data.work_id !== workId) throw bad;
   if (
@@ -377,7 +381,7 @@ export async function readDeliveryList(
   projectId: string,
   after?: string,
 ): Promise<DeliveryPage> {
-  const data = await readMemberJson(client, signal, paths.memberDeliveryList(projectId, after));
+  const data = await retryMemberRead((opts) => reads.memberDeliveryList(client, projectId, after, opts), signal);
   const page = record(data) && Array.isArray(data.items)
     ? deliveryPage(data.items, data.next_after, after, projectId, false)
     : null;
@@ -391,7 +395,7 @@ export async function readDeliveryDetail(
   projectId: string,
   deliveryId: string,
 ): Promise<DeliveryDetail> {
-  const data = await readMemberJson(client, signal, paths.memberDeliveryDetail(projectId, deliveryId));
+  const data = await retryMemberRead((opts) => reads.memberDeliveryDetail(client, projectId, deliveryId, opts), signal);
   const bad = new Error('交付详情响应格式不符合 v4 契约，请确认 Host 版本。');
   if (!record(data) || data.project_id !== projectId || data.delivery_id !== deliveryId) throw bad;
   if (
@@ -442,8 +446,13 @@ export async function readCollection(
   kind: MemberCollection,
   after?: string,
 ): Promise<Page> {
-  const path = kind === 'work' ? paths.claimableWork(projectId, after) : paths.pendingDeliveries(projectId, after);
-  const data = await readMemberJson(client, signal, path);
+  const data = await retryMemberRead(
+    (opts) =>
+      kind === 'work'
+        ? reads.claimableWork(client, projectId, after, opts)
+        : reads.pendingDeliveries(client, projectId, after, opts),
+    signal,
+  );
   if (record(data) && Array.isArray(data.items)) {
     if (kind === 'work') {
       const page = workPage(data.items, data.next_after, after, projectId, true);
@@ -512,7 +521,7 @@ export async function readKnowledgeList(
   projectId: string,
   params: { kind?: string; tag?: string; q?: string; limit?: number; after?: string } = {},
 ): Promise<KnowledgePage> {
-  const data = await readMemberJson(client, signal, paths.memberKnowledgeList(projectId, params));
+  const data = await retryMemberRead((opts) => reads.memberKnowledgeList(client, projectId, params, opts), signal);
   if (record(data) && Array.isArray(data.items)) {
     const items: KnowledgeSummary[] = [];
     for (const raw of data.items) {
@@ -533,7 +542,7 @@ export async function readKnowledgeDetail(
   projectId: string,
   entryId: string,
 ): Promise<KnowledgeDetail> {
-  const data = await readMemberJson(client, signal, paths.memberKnowledgeDetail(projectId, entryId));
+  const data = await retryMemberRead((opts) => reads.memberKnowledgeDetail(client, projectId, entryId, opts), signal);
   const bad = new Error('知识条目响应格式不符合 v4 契约，请确认 Host 版本。');
   if (!record(data) || data.project_id !== projectId || data.entry_id !== entryId) throw bad;
   const tags = parseTags(data.tags);

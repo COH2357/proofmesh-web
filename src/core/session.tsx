@@ -22,7 +22,7 @@ import {
 } from 'react';
 import { ApiClient, ApiError } from '@/api/client';
 import { TOKEN_LIFETIME_MS, POLL_INTERVAL_MS, apiBase, injectedConfig, tokenStorageKey } from '@/api/config';
-import { commands, isAdminPath, isSessionProbePath, reads, type Reader } from '@/api/endpoints';
+import { commands, isAdminPath, isGithubAccountPath, isSessionProbePath, reads, type Reader } from '@/api/endpoints';
 import type { BootstrapResponse, HostHealth } from '@/api/types';
 import { withBase } from './base';
 import { useQuery } from './hooks';
@@ -213,13 +213,18 @@ export async function resolveBootstrap(client: ApiClient, useInjected = true): P
   const installerOrigin = runtime?.client_artifacts_hosted
     ? apiBase() || (typeof location !== 'undefined' ? location.origin : null)
     : null;
+  const caps = isCapabilityList(runtime?.capabilities) ? runtime.capabilities : undefined;
+  const githubEnabled = runtime ? Boolean(runtime.github_login) : session !== null;
   return {
-    github_enabled: runtime ? Boolean(runtime.github_login) : session !== null,
+    ...BOOTSTRAP_DEFAULTS,
+    github_enabled: githubEnabled,
+    github_device_pat: githubEnabled,
     github_username: session?.login ?? null,
     github_bound: Boolean(session?.bound),
     installer_origin: installerOrigin,
     version: runtime?.version,
-    capabilities: isCapabilityList(runtime?.capabilities) ? runtime.capabilities : undefined,
+    ...(caps ? { capabilities: caps } : {}),
+    ...(caps?.includes('projects') ? { project_api: 'v4' as const } : {}),
     remote_verifier: runtime?.verifier_mode === 'remote',
     tokenless_workbench: runtime ? runtime.auth_required === false : false,
     metacognition: Boolean(runtime?.metacognition),
@@ -242,7 +247,9 @@ function isHealthAdmin(health: HostHealth | null | undefined): boolean {
   return roles.includes('admin') || hostAdmin;
 }
 
-/** Whether proposal review controls apply (admins, the Host itself, or planners when allowed). */
+/** Whether Web Console proposal review controls apply (admins, the Host itself,
+ *  or human planners via Web Console; MCP `allow_agent_approve_replan` is permanently
+ *  `false` on v4.2+ Hosts per DEC-33 Option A). */
 export function canApproveProposals(health: HostHealth | null | undefined): boolean {
   if (!health) return false;
   const roles = healthRoles(health);
@@ -255,9 +262,10 @@ export function canApproveProposals(health: HostHealth | null | undefined): bool
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [token, setTokenState] = useState<string>(() => {
-    /* An injected GitHub session supersedes a leftover member token on the
-       very first render (#66); waiting for applyBootstrap would flash token UI. */
-    if (injectedConfig().bootstrap?.github_username) {
+    /* A bound injected GitHub session supersedes a leftover member token on the
+       very first render (#66); an unbound GitHub cookie must not wipe a valid
+       localStorage Bearer token. */
+    if (injectedConfig().bootstrap?.github_bound) {
       writeStoredToken('');
       return '';
     }
@@ -308,7 +316,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         : resolved;
       const previous = previousBootstrap.current;
       previousBootstrap.current = effective;
-      const clearsToken = Boolean(effective.github_username && tokenRef.current);
+      const clearsToken = Boolean(effective.github_bound && tokenRef.current);
       const changed = previous.github_username !== effective.github_username
         || previous.github_bound !== effective.github_bound || clearsToken;
       // Invalidate at commit time, including reads started while joining.
@@ -446,12 +454,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const handleUnauthorized = useCallback(
     (status: number, path: string) => {
       // /api/health surfaces its own error guidance and explicit clear-token
-      // action; /api/web/bootstrap and /auth/github/session are startup/fallback
-      // probes that may return 401 without invalidating a valid member token.
+      // action; /api/web/bootstrap, /api/runtime, and /auth/github/session are
+      // startup/fallback probes that may return 401 without invalidating a valid token.
       if (isSessionProbePath(path)) return;
-      if (!connectedRef.current && !tokenRef.current) return;
+      if (!connectedRef.current && !tokenRef.current && !previousBootstrap.current.github_username) return;
 
       if (status === 403) {
+        if (isGithubAccountPath(path) && !tokenRef.current) {
+          // Removed team membership (403) or legacy Host expired-session 403:
+          // clear GitHub session badges (bound or unbound) in SiteHeader to match AccountPage's GithubSignInCard.
+          sessionInvalidationSeqRef.current += 1;
+          healthEpochRef.current += 1;
+          connectedRef.current = false;
+          admin403InFlightRef.current = false;
+          admin403CooldownUntilRef.current = 0;
+          setHealthInvalidated(false);
+          client.invalidate();
+          if (previousBootstrap.current.github_bound || previousBootstrap.current.github_username) {
+            previousBootstrap.current = {
+              ...previousBootstrap.current,
+              github_bound: false,
+              github_username: null,
+            };
+          }
+          setBootstrap((prev) =>
+            prev.github_bound || prev.github_username
+              ? { ...prev, github_bound: false, github_username: null }
+              : prev,
+          );
+          setAuthEpoch((epoch) => epoch + 1);
+          return;
+        }
         if (!isAdminPath(path)) return;
         // Admin 403 (e.g. role demotion) drops stale admin state and refreshes
         // /api/health without wiping the member's valid token or GitHub session.

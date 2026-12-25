@@ -1,11 +1,12 @@
-/* Deployment contract: same-origin route split and the single URL seam. */
+/* Deployment, URL seam, and module-architecture contracts. */
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { authAccountBypass } from '../src/api/proxy';
 
 const root = join(__dirname, '..');
+const srcRoot = join(root, 'src');
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -14,13 +15,109 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+function stripComments(code: string): string {
+  return code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+const IMPORT_RE =
+  /(?:import\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|export\s+(?:type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g;
+
+function resolveSrcImport(importer: string, specifier: string): string | null | 'MISSING' {
+  const clean = specifier.split('?', 1)[0];
+  let base: string;
+  if (clean.startsWith('@/')) {
+    base = join(srcRoot, clean.slice(2));
+  } else if (clean.startsWith('.')) {
+    base = resolve(dirname(importer), clean);
+  } else {
+    return null;
+  }
+  if (/\.(css|svg|png|json)$/.test(base)) {
+    return existsSync(base) ? base : 'MISSING';
+  }
+  for (const candidate of [
+    `${base}.ts`,
+    `${base}.tsx`,
+    join(base, 'index.ts'),
+    join(base, 'index.tsx'),
+    base,
+  ]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
+  return 'MISSING';
+}
+
+function layerOf(relFromSrc: string): string {
+  const parts = relFromSrc.split('/');
+  if (['config', 'api', 'core', 'pages', 'styles'].includes(parts[0])) return parts[0];
+  if (parts[0] === 'components') return parts[1] === 'ui' ? 'components/ui' : 'components';
+  if (parts[0] === 'features' && parts[1]) return `features/${parts[1]}`;
+  return 'root';
+}
+
+function dirOf(relFromSrc: string): string {
+  const idx = relFromSrc.lastIndexOf('/');
+  return idx === -1 ? '.' : relFromSrc.slice(0, idx);
+}
+
+function findDirectoryCycles(edges: Map<string, Set<string>>): string[][] {
+  let nextIndex = 0;
+  const index = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const cycles: string[][] = [];
+
+  const nodes = new Set<string>(edges.keys());
+  for (const targets of edges.values()) {
+    for (const target of targets) nodes.add(target);
+  }
+
+  function strongConnect(v: string): void {
+    index.set(v, nextIndex);
+    lowlink.set(v, nextIndex);
+    nextIndex += 1;
+    stack.push(v);
+    onStack.add(v);
+
+    for (const w of edges.get(v) ?? []) {
+      if (!index.has(w)) {
+        strongConnect(w);
+        lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v)!, index.get(w)!));
+      }
+    }
+
+    if (lowlink.get(v) === index.get(v)) {
+      const component: string[] = [];
+      let w: string;
+      do {
+        w = stack.pop()!;
+        onStack.delete(w);
+        component.push(w);
+      } while (w !== v);
+      if (component.length > 1) cycles.push(component.sort());
+    }
+  }
+
+  for (const node of [...nodes].sort()) {
+    if (!index.has(node)) strongConnect(node);
+  }
+  return cycles;
+}
+
 describe('GET/POST split on /auth/github/account', () => {
-  it('serves the SPA for GET and proxies everything else to the Host in development', () => {
+  it('serves the SPA for HTML or headerless GET requests and proxies JSON/POST/other routes to the Host', () => {
+    expect(authAccountBypass({ method: 'GET', url: '/auth/github/account', headers: { accept: 'text/html,application/xhtml+xml' } })).toBe('/index.html');
+    expect(authAccountBypass({ method: 'GET', url: '/auth/github/account?x=1', headers: { accept: 'text/html' } })).toBe('/index.html');
     expect(authAccountBypass({ method: 'GET', url: '/auth/github/account' })).toBe('/index.html');
-    expect(authAccountBypass({ method: 'GET', url: '/auth/github/account?x=1' })).toBe('/index.html');
-    expect(authAccountBypass({ method: 'POST', url: '/auth/github/account' })).toBeUndefined();
-    expect(authAccountBypass({ method: 'GET', url: '/auth/github/start' })).toBeUndefined();
-    expect(authAccountBypass({ method: 'GET', url: '/auth/github/callback?code=1' })).toBeUndefined();
+    expect(authAccountBypass({ method: 'GET', url: '/auth/github/account', headers: { accept: 'application/json' } })).toBeUndefined();
+    expect(authAccountBypass({ method: 'POST', url: '/auth/github/account', headers: { accept: 'text/html' } })).toBeUndefined();
+    expect(authAccountBypass({ method: 'GET', url: '/auth/github/start', headers: { accept: 'text/html' } })).toBeUndefined();
+    expect(authAccountBypass({ method: 'GET', url: '/auth/github/callback?code=1', headers: { accept: 'text/html' } })).toBeUndefined();
   });
 
   it('keeps the same split with Accept negotiation and no-store in the nginx template', () => {
@@ -38,16 +135,153 @@ describe('GET/POST split on /auth/github/account', () => {
   });
 });
 
-describe('URL seam', () => {
+describe('URL seam & retired endpoint removal', () => {
   it('keeps every Host URL literal inside src/api/endpoints.ts', () => {
-    const offenders = sourceFiles(join(root, 'src'))
+    const offenders = sourceFiles(srcRoot)
       .filter((path) => !path.endsWith(join('api', 'endpoints.ts')) && !path.endsWith(join('api', 'proxy.ts')))
-      .filter((path) => {
-        const code = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-        return /['"`]\/(api|auth|mcp|install|client)\b/.test(code);
-      })
+      .filter((path) => /['"`]\/(api|auth|mcp|install|client)\b/.test(stripComments(readFileSync(path, 'utf8'))))
       .map((path) => relative(root, path));
     expect(offenders).toEqual([]);
+  });
+
+  it('confines every ProofMesh deployment origin (https://proofmesh.*) to src/config/site.ts', () => {
+    const offenders = sourceFiles(srcRoot)
+      .filter((path) => !path.endsWith(join('config', 'site.ts')))
+      .filter((path) => /https?:\/\/proofmesh\./i.test(stripComments(readFileSync(path, 'utf8'))))
+      .map((path) => relative(root, path));
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps external https:// literals strictly on approved non-Host references', () => {
+    const allowedExternal = new Set([
+      'src/config/site.ts',
+      'src/components/GithubAvatar.tsx',
+      'src/features/join/install.ts',
+      'src/features/join/VerifierEnrollSection.tsx',
+      'src/features/research/parityLab.ts',
+      'src/features/welcome/WelcomePage.tsx',
+    ]);
+    const offenders: string[] = [];
+    for (const file of sourceFiles(srcRoot)) {
+      const rel = relative(root, file).replace(/\\/g, '/');
+      if (allowedExternal.has(rel)) continue;
+      const code = stripComments(readFileSync(file, 'utf8'));
+      if (/https?:\/\/[^\s'"`)]+/.test(code)) offenders.push(rel);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('contains zero retired v2/v3 endpoints in src/api/endpoints.ts', () => {
+    const endpoints = stripComments(readFileSync(join(srcRoot, 'api', 'endpoints.ts'), 'utf8'));
+    const retired = [
+      '/api/patrol',
+      '/api/toolkit',
+      '/api/invites',
+      '/api/research/projects',
+      '/api/research/closeout',
+      '/api/admin/reload',
+      '/api/admin/invites',
+      '/api/admin/verifiers/cooldown',
+      '/api/admin/verifiers/health-events',
+      '/api/admin/explorations',
+      '/client.pyz',
+      '/client-bundle.json',
+      '/merged',
+      '/verifications',
+      '/explorations',
+    ];
+    for (const fragment of retired) {
+      expect(endpoints, `retired endpoint ${fragment} must not appear in src/api/endpoints.ts`).not.toContain(fragment);
+    }
+  });
+});
+
+describe('Module architecture invariants (C-057 / C-070 / DEC-34 / SEAM-04)', () => {
+  const files = sourceFiles(srcRoot);
+
+  it('has zero broken imports, zero layer inversions, zero cross-feature imports, and zero directory cycles', () => {
+    const broken: string[] = [];
+    const inversions: string[] = [];
+    const crossFeature: string[] = [];
+    const dirEdges = new Map<string, Set<string>>();
+
+    for (const file of files) {
+      const rel = relative(srcRoot, file).replace(/\\/g, '/');
+      const srcLayer = layerOf(rel);
+      const srcDir = dirOf(rel);
+      const code = stripComments(readFileSync(file, 'utf8'));
+      for (const match of code.matchAll(IMPORT_RE)) {
+        const spec = match[1];
+        const target = resolveSrcImport(file, spec);
+        if (target === null) continue;
+        if (target === 'MISSING') {
+          broken.push(`${rel} -> ${spec}`);
+          continue;
+        }
+        const targetRel = relative(srcRoot, target).replace(/\\/g, '/');
+        if (targetRel.endsWith('.css')) continue;
+        const targetLayer = layerOf(targetRel);
+        const targetDir = dirOf(targetRel);
+
+        if (srcDir !== targetDir) {
+          let targets = dirEdges.get(srcDir);
+          if (!targets) {
+            targets = new Set<string>();
+            dirEdges.set(srcDir, targets);
+          }
+          targets.add(targetDir);
+        }
+
+        if (
+          ['config', 'api', 'core', 'components', 'components/ui'].includes(srcLayer) &&
+          (targetLayer.startsWith('features/') || targetLayer === 'pages')
+        ) {
+          inversions.push(`${rel} -> ${targetRel}`);
+        }
+        if (srcLayer === 'components/ui' && targetLayer === 'components') {
+          inversions.push(`${rel} -> ${targetRel}`);
+        }
+        if (srcLayer.startsWith('features/') && targetLayer.startsWith('features/') && srcLayer !== targetLayer) {
+          crossFeature.push(`${rel} -> ${targetRel}`);
+        }
+      }
+    }
+
+    expect(broken).toEqual([]);
+    expect(inversions).toEqual([]);
+    expect(crossFeature).toEqual([]);
+    expect(findDirectoryCycles(dirEdges)).toEqual([]);
+  });
+
+  it('prevents raw client.get/post/put calls outside src/api and src/core/session.tsx', () => {
+    const allowed = new Set(['src/api/client.ts', 'src/api/endpoints.ts', 'src/core/session.tsx']);
+    const offenders = files
+      .map((file) => ({ file, rel: relative(root, file).replace(/\\/g, '/') }))
+      .filter(({ rel }) => !allowed.has(rel))
+      .filter(({ file }) => /\bclient\.(get|post|put)\b/.test(stripComments(readFileSync(file, 'utf8'))))
+      .map(({ rel }) => rel);
+    expect(offenders).toEqual([]);
+  });
+
+  it('prevents .admin-* CSS classes from leaking outside AdminPage and features/admin/', () => {
+    const offenders = files
+      .map((file) => ({ file, rel: relative(root, file).replace(/\\/g, '/') }))
+      .filter(({ rel }) => rel !== 'src/pages/AdminPage.tsx' && !rel.startsWith('src/features/admin/'))
+      .filter(({ file }) => /className\s*=\s*["'`{][^"'`}]*\badmin-[a-z0-9-]+/.test(stripComments(readFileSync(file, 'utf8'))))
+      .map(({ rel }) => rel);
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps SiteHeader bench-agnostic (DEC-34 Option A) and gates Goldbach admin via hasGoldbachAdmin (SEAM-04)', () => {
+    const header = readFileSync(join(srcRoot, 'components', 'SiteHeader.tsx'), 'utf8');
+    expect(header).not.toMatch(/PARITY_LAB|parity-lab|\/patrol|hasPatrol/);
+
+    const adminPage = readFileSync(join(srcRoot, 'pages', 'AdminPage.tsx'), 'utf8');
+    expect(adminPage).toContain('hasGoldbachAdmin(bootstrap)');
+    expect(adminPage.indexOf('goldbachBlocked')).toBeLessThan(adminPage.indexOf('<SubTabs'));
+
+    const policyTab = readFileSync(join(srcRoot, 'features', 'workbench', 'ProposalsPolicyTab.tsx'), 'utf8');
+    expect(policyTab).toContain('hasGoldbachAdmin(');
   });
 });
 
@@ -67,7 +301,7 @@ describe('SPA route allowlist and machine-probe paths (#149)', () => {
     expect(spaRegexes.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('covers every declared SPA route in src/App.tsx while rejecting unknown probe paths', () => {
+  it('covers every declared SPA route in src/App.tsx while rejecting unknown and retired probe paths', () => {
     const appSource = readFileSync(join(root, 'src', 'App.tsx'), 'utf8');
     const declaredRoutes = Array.from(appSource.matchAll(/<Route\s+path="([^"]+)"/g), (m) => m[1])
       .filter((route) => route !== '*');
@@ -82,7 +316,7 @@ describe('SPA route allowlist and machine-probe paths (#149)', () => {
       expect(matchesSpaAllowlist(known), `expected ${known} to match SPA allowlist`).toBe(true);
     }
 
-    for (const unknown of ['/openapi.json', '/docs', '/robots.txt', '/client/v3', '/spa/unknown', '/admin/unknown', '/account/unknown', '/projects/p1/unknown/x', '/api/openapi.json', '/monitor.json', '/notices/9/x', '/v1/capacity', '/v1/stats', '/metrics', '/internal/verifiers/quarantine']) {
+    for (const unknown of ['/patrol', '/patrol/', '/openapi.json', '/docs', '/robots.txt', '/client/v3', '/spa/unknown', '/admin/unknown', '/account/unknown', '/projects/p1/unknown/x', '/api/openapi.json', '/monitor.json', '/notices/9/x', '/v1/capacity', '/v1/stats', '/metrics', '/internal/verifiers/quarantine']) {
       expect(matchesSpaAllowlist(unknown), `expected ${unknown} NOT to fall back to SPA index.html`).toBe(false);
     }
   });

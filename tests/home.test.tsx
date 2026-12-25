@@ -69,7 +69,7 @@ describe('landing page', () => {
     expect(screen.getByRole('link', { name: '在 QQ 中打开' })).toHaveAttribute('href', 'https://qm.qq.com/q/QOqRXRIByy');
 
     const login = await screen.findByRole('link', { name: 'GitHub 登录' });
-    expect(login).toHaveAttribute('href', '/auth/github/start');
+    expect(login).toHaveAttribute('href', '/auth/github/start?next=%2Fauth%2Fgithub%2Faccount%23welcome');
     expect(await screen.findByText('44')).toBeInTheDocument();
     expect(screen.getByText('近 5 分钟活跃')).toBeInTheDocument();
   });

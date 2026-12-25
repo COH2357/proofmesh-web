@@ -1,19 +1,16 @@
 /* Tab 5: GitHub 团队 (github)
  *
  * Reads the GitHub report from `GET /api/admin/overview` (`.github`) and mutates
- * exclusively via `POST /api/admin/github` (approve / reject / roles / remove / start_migration).
- * The Host has no `GET /api/admin/github` route and no promote-verifier route.
- * Member writes have no server-side CAS, so they use a same-origin Web Locks mutex,
- * pre-write role comparison against `originalRoles`, and a post-write read-back check.
- * - Highlighted pending legacy-token binding requests with approve/reject (via useConfirm()).
+ * exclusively via `POST /api/admin/github` (`roles` / `remove`, with server-side
+ * `expected_roles` optimistic concurrency & last-admin 409 protection).
  * - Searchable bound team members list (by member_id / login) with role adjustment Modal & disable/restore.
- * - Legacy credential migration status (token_hint only; never exposes token secrets) & audit log.
+ * - Legacy credential status (token_hint only; never exposes token secrets) & audit log.
  */
 
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import { errorMessage } from '@/api/client';
+import { ApiError, errorMessage } from '@/api/client';
 import { commands, reads } from '@/api/endpoints';
-import type { AdminOverview, GithubBinding, GithubReport, GithubRequest } from '@/api/types';
+import type { AdminOverview, GithubBinding, GithubReport } from '@/api/types';
 import { Badge, DataTable, Modal, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { useSession } from '@/core/session';
 import { formatTimestamp, parseRoles } from './utils';
@@ -73,7 +70,6 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
 
   /* The Host exposes the GitHub team report only through the admin overview. */
   const report = overview?.github ?? null;
-  const requests = report?.requests ?? [];
   const members = report?.members ?? [];
   const legacy = report?.legacy ?? [];
   const audit = report?.audit ?? [];
@@ -105,40 +101,6 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
   );
 
   const refreshAll = () => onRefreshOverview();
-
-  const handleRequestAction = async (req: GithubRequest, action: 'approve' | 'reject') => {
-    const key = `${req.github_id}:${action}`;
-    if (busyKey) return;
-    const approve = action === 'approve';
-    const ok = await confirm({
-      title: approve ? '批准 GitHub 绑定申请' : '拒绝 GitHub 绑定申请',
-      body: approve
-        ? `确认将 GitHub 账号 @${req.login}（#${req.github_id}）绑定至团队成员 ${req.member_id}？`
-        : `确认拒绝 GitHub 账号 @${req.login} 绑定 ${req.member_id} 的申请？`,
-      confirmLabel: approve ? '批准绑定' : '拒绝申请',
-      tone: approve ? 'default' : 'danger',
-    });
-    if (!ok) return;
-    setBusyKey(key);
-    try {
-      await withGithubMemberLock(req.github_id, () =>
-        commands.githubAdmin(client, {
-          action,
-          github_id: req.github_id,
-          request_id: req.request_id,
-          member_id: req.member_id,
-        }),
-      );
-      toast.show(approve ? `已批准 @${req.login} 绑定 ${req.member_id}` : `已拒绝 @${req.login} 的绑定申请`, {
-        tone: 'success',
-      });
-      refreshAll();
-    } catch (err) {
-      toast.show(`处理绑定申请失败：${errorMessage(err)}`, { tone: 'error' });
-    } finally {
-      setBusyKey(null);
-    }
-  };
 
   const originalRoles = parseRoles(editingMember?.roles);
   const originalPrimary = originalRoles.find((role) => PRIMARY_ROLES.includes(role)) ?? '';
@@ -212,8 +174,8 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
         await commands.githubAdmin(client, {
           action: 'roles',
           github_id: target.github_id,
-          member_id: target.member_id,
           roles: nextRoles,
+          expected_roles: originalRoles,
         });
         const verified = await verifySubmittedRoles(target.github_id, nextRoles);
         return { kind: 'written' as const, verified };
@@ -247,8 +209,14 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
       }
     } catch (err) {
       const msg = errorMessage(err);
-      setRoleError(msg);
-      toast.show(`更新角色失败：${msg}`, { tone: 'error' });
+      if (err instanceof ApiError && err.status === 409) {
+        setRoleError(`操作冲突（409）：${msg}，已自动刷新最新成员状态。`);
+        toast.show(`操作冲突（409）：${msg}`, { tone: 'error' });
+        refreshAll();
+      } else {
+        setRoleError(msg);
+        toast.show(`更新角色失败：${msg}`, { tone: 'error' });
+      }
     } finally {
       setRoleBusy(false);
     }
@@ -351,7 +319,7 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
         await commands.githubAdmin(client, {
           action: 'remove',
           github_id: member.github_id,
-          member_id: member.member_id,
+          expected_roles: confirmedRoles,
         });
         const verified = await verifySubmittedRoles(member.github_id, []);
         return { kind: 'written' as const, verified };
@@ -372,28 +340,13 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
       }
       refreshAll();
     } catch (err) {
-      toast.show(`停用成员失败：${errorMessage(err)}`, { tone: 'error' });
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleStartMigration = async () => {
-    if (busyKey || report?.deadline) return;
-    const ok = await confirm({
-      title: '启动 30 天旧令牌过渡期',
-      body: '启动后将停止旧式邀请码兑换，并在 30 天后停用所有旧成员令牌。确认开始过渡期？',
-      confirmLabel: '开始迁移',
-      tone: 'danger',
-    });
-    if (!ok) return;
-    setBusyKey('start_migration');
-    try {
-      await commands.githubAdmin(client, { action: 'start_migration' });
-      toast.show('已启动 30 天旧令牌过渡期', { tone: 'success' });
-      refreshAll();
-    } catch (err) {
-      toast.show(`启动迁移失败：${errorMessage(err)}`, { tone: 'error' });
+      const msg = errorMessage(err);
+      if (err instanceof ApiError && err.status === 409) {
+        toast.show(`停用冲突（409）：${msg}`, { tone: 'error' });
+        refreshAll();
+      } else {
+        toast.show(`停用成员失败：${msg}`, { tone: 'error' });
+      }
     } finally {
       setBusyKey(null);
     }
@@ -565,95 +518,18 @@ export function GithubTab({ overview, overviewError, onRefreshOverview }: Github
           概览刷新失败，当前显示上次成功加载的数据：{errorMessage(overviewError)}
         </p>
       ) : null}
-      {/* Migration status & action */}
+      {/* Status banner */}
       <div className="admin-callout">
         <div className="admin-callout-body">
-          <strong>
-            {bootstrap.github_device_pat
-              ? '当前为 GitHub 设备流与个人访问令牌（PAT）模式'
-              : report?.deadline
-                ? `旧令牌过渡期截止：${formatTimestamp(report.deadline)}`
-                : '当前为旧令牌兼容模式'}
-          </strong>
+          <strong>当前为 GitHub 设备流与个人访问令牌（PAT）模式</strong>
           <span className="hint">所有 GitHub 成员仅展示账号与角色信息，绝不回显任何令牌明文。</span>
         </div>
         <div className="cluster">
           <button type="button" className="button button-small button-quiet" onClick={refreshAll}>
             刷新
           </button>
-          {!bootstrap.github_device_pat ? (
-            <button
-              type="button"
-              className="button button-small button-danger"
-              disabled={Boolean(report?.deadline) || busyKey !== null}
-              onClick={() => void handleStartMigration()}
-            >
-              {report?.deadline ? '过渡期已启动' : '启动 30 天过渡期'}
-            </button>
-          ) : null}
         </div>
       </div>
-
-      {/* Pending binding requests */}
-      <section className="card" aria-labelledby="admin-github-requests-heading">
-        <div className="card-head">
-          <h2 id="admin-github-requests-heading">待审批旧令牌绑定申请</h2>
-          <Badge tone={requests.length > 0 ? 'pit' : 'flesh'}>
-            {requests.length > 0 ? `${requests.length} 条待审批` : '无待审批'}
-          </Badge>
-        </div>
-        {requests.length === 0 ? (
-          <p className="muted">当前没有待审批的 GitHub 绑定申请。</p>
-        ) : (
-          <div className="admin-request-list">
-            {requests.map((req) => {
-              const reqWithTime = req as GithubRequest & { created_at?: number; requested_at?: number; at?: number };
-              const reqTime = reqWithTime.created_at ?? reqWithTime.requested_at ?? reqWithTime.at;
-              const reqRoles = parseRoles(req.roles);
-              return (
-                <article key={`${req.github_id}-${req.request_id ?? req.member_id}`} className="admin-request-item">
-                  <div className="admin-request-info">
-                    <div className="admin-request-title">
-                      <strong>@{req.login}</strong>
-                      <span className="card-meta">#{req.github_id}</span>
-                      <span className="muted">申请绑定</span>
-                      <Badge tone="flesh">{req.member_id}</Badge>
-                    </div>
-                    <div className="cluster">
-                      {reqRoles.map((role) => (
-                        <Badge key={role} tone="muted">
-                          {role}
-                        </Badge>
-                      ))}
-                      <span className="hint">
-                        {reqTime ? `申请时间：${formatTimestamp(reqTime)}` : req.request_id ? `申请单 ${req.request_id}` : '待核准'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="admin-cell-actions">
-                    <button
-                      type="button"
-                      className="button button-primary button-small"
-                      disabled={busyKey !== null}
-                      onClick={() => void handleRequestAction(req, 'approve')}
-                    >
-                      批准
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-danger button-small"
-                      disabled={busyKey !== null}
-                      onClick={() => void handleRequestAction(req, 'reject')}
-                    >
-                      拒绝
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
 
       {/* Search bar for members & legacy */}
       <div className="admin-filter-bar" role="search" aria-label="按成员 ID 或 GitHub 用户名搜索">
