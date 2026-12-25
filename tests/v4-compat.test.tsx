@@ -171,10 +171,10 @@ describe('v4.0.0 compatibility fixes', () => {
 
     wrapApp('/workbench/L-v4-001', <WorkbenchPage />);
 
-    /* Hero card derives 1 / 2 (50%) and 开放 1 from nodes. */
+    /* Hero card derives 1 / 2 (50%) and 待认领 1 from nodes. */
     const hero = await screen.findByRole('region', { name: '任务概览' });
     expect(within(hero).getByText('1 / 2 (50%)')).toBeInTheDocument();
-    expect(within(hero).getByText('开放 1')).toBeInTheDocument();
+    expect(within(hero).getByText('待认领 1')).toBeInTheDocument();
 
     /* Toolkit sub-tab hidden when capabilities omits 'toolkit'. */
     expect(screen.queryByRole('tab', { name: /工具库检索/ })).not.toBeInTheDocument();

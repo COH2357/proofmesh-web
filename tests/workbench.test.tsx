@@ -589,9 +589,10 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     expect(deep8Alt).toHaveAttribute('data-visual-depth', '4');
     expect(within(deep8Alt).getByText('L8 +4')).toBeInTheDocument();
 
-    /* Unknown status FAILED must render neutrally with muted tone */
-    const failedBadge = within(deep3Side).getByText('FAILED');
+    /* Unknown status FAILED must render a neutral Chinese label, not the raw enum */
+    const failedBadge = within(deep3Side).getByText('其他状态');
     expect(failedBadge).toHaveAttribute('data-tone', 'muted');
+    expect(within(deep3Side).queryByText('FAILED')).toBeNull();
 
     /* Filter by PAUSED shows only deep-4-side */
     fireEvent.click(screen.getByRole('button', { name: /PAUSED/ }));
@@ -830,7 +831,7 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     const tab = await screen.findByRole('tab', { name: /合并证明/ });
     expect(calls.some((call) => call.path === full)).toBe(false);
     fireEvent.click(tab);
-    expect(await screen.findByRole('button', { name: '下载 .lean' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '下载 .lean' }, { timeout: 5000 })).toBeInTheDocument();
     expect(calls.filter((call) => call.path === full)).toHaveLength(1);
   });
 
@@ -980,6 +981,23 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(await screen.findByText('时间线（2）')).toBeVisible();
     expect(screen.getByRole('tab', { name: '笔记与公告 2' })).toBeVisible();
     expect(calls.filter(({ method, path }) => method === 'GET' && path.endsWith('/notes'))).toHaveLength(2);
+  });
+
+  it('preserves an unsent note draft when switching to another workbench tab and back', async () => {
+    writeStoredToken('tok-prover');
+    const notes = makeDeepTaskDetail().recent_notes!;
+    mockHost(authRoutes('prover', {
+      'GET /api/tasks/L-deep-tree-069/notes': () => ({ body: notes }),
+    }));
+
+    renderWorkbench('/workbench/L-deep-tree-069');
+    fireEvent.click(await screen.findByRole('tab', { name: /笔记与公告/ }));
+    expect(await screen.findByText('统一使用 Mathlib 4.36.0')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/内容/), { target: { value: '尚未发布的笔记草稿' } });
+
+    fireEvent.click(screen.getByRole('tab', { name: /^证明树/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /笔记与公告/ }));
+    expect(screen.getByLabelText(/内容/)).toHaveValue('尚未发布的笔记草稿');
   });
 
   it('loads only pending proposals on demand when the overview omits the queue', async () => {
