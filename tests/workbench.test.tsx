@@ -555,7 +555,10 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
 
   it('caps visual indentation at level 4 for L-deep-tree-069 (depth 8), shows +N/L<depth> badges, and renders unknown FAILED status neutrally', async () => {
     writeStoredToken('tok-admin');
-    mockHost(authRoutes('admin'));
+    const task = makeDeepTaskDetail();
+    // Exercise the legacy filter with explicit arrays on every node.
+    task.nodes = task.nodes.map((node) => ({ negative_cache: [], count_counterexamples: [], ...node }));
+    mockHost(authRoutes('admin', overviewRoutes(task)));
 
     renderWorkbench('/workbench/L-deep-tree-069');
     expect(await screen.findByRole('heading', { level: 1, name: 'Conjectures.Goldbach.Strong.DeepCase' })).toBeInTheDocument();
@@ -599,8 +602,99 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     expect(within(screen.getByRole('list')).getByText('deep-4-side')).toBeInTheDocument();
 
     /* Filter by 含失败记录 shows deep-2-side and deep-3-side */
-    fireEvent.click(screen.getByRole('button', { name: /含失败记录/ }));
+    fireEvent.click(screen.getByRole('button', { name: '含失败记录 2' }));
     expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByRole('list')).getByText('deep-2-side')).toBeVisible();
+    expect(within(screen.getByRole('list')).getByText('deep-3-side')).toBeVisible();
+  });
+
+  it('distinguishes a missing history in a real Host response from confirmed empty arrays', async () => {
+    // WorkbenchService, synthetic OPEN node with one current-version negative_cache row.
+    // The old overview (include_proofs=0) and detail both omitted failure information.
+    const node = {
+      claimed_by: null, depends_on: [], difficulty: 'normal', dispatch_paused: false,
+      draft_lease_matches: false, harness: 'cli', has_active_shared_children: false,
+      imports: [], lease_expires_at: null, min_tier: null, model_family: 'family', model_id: 'model',
+      node_id: 'n', parent_node_id: null, preferred_tier: null, statement: 'True', status: 'OPEN', version: 1,
+    };
+    const overview = {
+      backend: 'lean', catalogue_paused: false, co_planners: [], dispatch_enabled: true,
+      frozen_statement: 'True', imports: [], merge_error: null, module_name: 'Sample',
+      owner_planner: 'Plan', paused_count: 0, pending_proposals: [], priority: 10, server_time: 704,
+      shared_prelude: '', status: 'ACTIVE', tags: [], task_id: 't',
+    };
+    const detail = {
+      imports: [], node_id: 'n', pause_category: '', pause_reason: '', planner_guidance: '',
+      status: 'OPEN', task_id: 't', verified_body: null, verified_helpers: null, version: 1,
+    };
+    let row: NodeRow = node;
+    writeStoredToken('tok-prover');
+    mockHost(authRoutes('prover', {
+      'GET /api/tasks/t?include_proofs=0': () => ({ body: { ...overview, nodes: [row] } }),
+      'GET /api/tasks/t/nodes/n': { body: detail },
+    }));
+    renderWorkbench('/workbench/t');
+    const filter = await screen.findByRole('button', { name: /含失败记录/ });
+    expect(filter).toHaveAccessibleName('含失败记录 未提供');
+    expect(filter).toBeDisabled();
+    fireEvent.click(filter);
+    expect(screen.getByRole('listitem')).toHaveTextContent('n');
+    const inspector = within(screen.getByLabelText('节点详检 n'));
+    expect(await inspector.findByText('暂无 Planner 数学指引。')).toBeVisible();
+    expect(inspector.getByText('未提供')).toBeVisible();
+
+    row = { ...node, negative_cache: [], count_counterexamples: [] };
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    expect(await screen.findByRole('button', { name: '含失败记录 0' })).toBeEnabled();
+    expect(inspector.getByText('无失败记录')).toBeVisible();
+  });
+
+  it('filters current-version flags and clears an active filter if a refresh omits a flag', async () => {
+    const task = makeDeepTaskDetail();
+    const first: NodeRow = {
+      node_id: 'deep-0', parent_node_id: null, status: 'OPEN', statement: 'True', depends_on: [], version: 1,
+    };
+    const second = { ...first, node_id: 'deep-1', has_failure_history: false };
+    task.nodes = [{ ...first, has_failure_history: true }, second];
+    writeStoredToken('tok-prover');
+    const { calls } = mockHost(authRoutes('prover', overviewRoutes(task)));
+    renderWorkbench('/workbench/L-deep-tree-069');
+    fireEvent.click(await screen.findByRole('button', { name: '含失败记录 1' }));
+    expect(screen.getByRole('listitem')).toHaveTextContent('deep-0');
+    expect(within(screen.getByLabelText('节点详检 deep-0')).getByText('有失败记录')).toBeVisible();
+    expect(calls.some((call) => call.path.endsWith('/nodes/deep-1'))).toBe(false);
+
+    task.nodes = [{ ...first, has_failure_history: true }, { ...second, has_failure_history: null }];
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    expect(await screen.findByRole('button', { name: '含失败记录 部分未提供' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '全部 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+
+    task.nodes = [{ ...first, has_failure_history: false }, second];
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    expect(await screen.findByRole('button', { name: '含失败记录 0' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '全部 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('ignores old-version legacy failure rows in the count, badge and inspector', async () => {
+    const task = makeDeepTaskDetail();
+    task.nodes = [{
+      ...task.nodes[0],
+      version: 2,
+      negative_cache: [{ version: 1, failure_class: 'OLD_VERSION', strategy_fingerprint: 'old' }],
+    }];
+    writeStoredToken('tok-prover');
+    mockHost(authRoutes('prover', {
+      ...overviewRoutes(task),
+      'GET /api/tasks/L-deep-tree-069/nodes/deep-0': {
+        body: { ...task.nodes[0], task_id: task.task_id, imports: [] },
+      },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069');
+    expect(await screen.findByRole('button', { name: '含失败记录 0' })).toBeEnabled();
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('有失败记录');
+    expect(screen.queryByText('OLD_VERSION')).not.toBeInTheDocument();
   });
 
   it('does not let an unread or malformed detail replace guidance with an empty editor', async () => {

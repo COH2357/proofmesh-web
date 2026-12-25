@@ -97,7 +97,11 @@
     background-color var(--speed) var(--ease);
 }
 
-.wb-pill:hover {
+.wb-pill:disabled {
+  cursor: not-allowed;
+}
+
+.wb-pill:enabled:hover {
   color: var(--text);
   border-color: var(--line-strong);
 }

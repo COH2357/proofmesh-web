@@ -1,13 +1,12 @@
 /* Sub-tab 1: Proof Tree with depth <= 4 visual indentation cap (#69) + side NodeInspector. */
 
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { TaskDetail } from '@/api/types';
 import { Badge } from '@/components/ui';
 import { formatInteger } from '@/core/format';
 import { NodeInspector } from './NodeInspector';
 import {
   buildFlatTree,
-  hasFailureHistory,
   nodeStatusMeta,
   statementFirstLine,
   type FlatTreeNode,
@@ -57,13 +56,14 @@ export function ProofTreeTab({
   onOpenDraft,
   onMutated,
 }: ProofTreeTabProps) {
-  const [filter, setFilter] = useState<NodeFilter>('ALL');
+  const [requestedFilter, setFilter] = useState<NodeFilter>('ALL');
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
 
   const flatNodes = useMemo(() => buildFlatTree(task.nodes ?? []), [task.nodes]);
 
-  const filterCounts = useMemo(() => {
+  const { counts, missingHistory } = useMemo(() => {
+    let missingHistory = 0;
     const counts: Record<NodeFilter, number> = {
       ALL: flatNodes.length,
       OPEN: 0,
@@ -74,17 +74,24 @@ export function ProofTreeTab({
       PAUSED: 0,
       FAILED_HISTORY: 0,
     };
-    for (const { node } of flatNodes) {
+    for (const { node, hasFailures } of flatNodes) {
       if (node.status === 'OPEN') counts.OPEN += 1;
       else if (node.status === 'LEASED') counts.LEASED += 1;
       else if (node.status === 'VERIFIED') counts.VERIFIED += 1;
       else if (node.status === 'DECOMPOSED') counts.DECOMPOSED += 1;
       else if (node.status === 'NEEDS_REPLAN') counts.NEEDS_REPLAN += 1;
       if (node.dispatch_paused) counts.PAUSED += 1;
-      if (hasFailureHistory(node)) counts.FAILED_HISTORY += 1;
+      if (hasFailures === null) missingHistory += 1;
+      else if (hasFailures) counts.FAILED_HISTORY += 1;
     }
-    return counts;
+    return { counts, missingHistory };
   }, [flatNodes]);
+
+  // A refresh can replace a complete overview with an older or partial one.
+  const filter = requestedFilter === 'FAILED_HISTORY' && missingHistory > 0 ? 'ALL' : requestedFilter;
+  useEffect(() => {
+    if (filter !== requestedFilter) setFilter(filter);
+  }, [filter, requestedFilter]);
 
   const filteringActive = filter !== 'ALL' || query.trim().length > 0;
 
@@ -96,7 +103,7 @@ export function ProofTreeTab({
       if (!filteringActive && ancestorIds.some((id) => collapsed.has(id))) return false;
 
       if (filter === 'PAUSED' && !node.dispatch_paused) return false;
-      else if (filter === 'FAILED_HISTORY' && !hasFailureHistory(node)) return false;
+      else if (filter === 'FAILED_HISTORY' && !item.hasFailures) return false;
       else if (filter !== 'ALL' && filter !== 'PAUSED' && filter !== 'FAILED_HISTORY' && node.status !== filter) {
         return false;
       }
@@ -183,10 +190,15 @@ export function ProofTreeTab({
                 type="button"
                 className="wb-pill"
                 aria-pressed={filter === item.id}
+                disabled={item.id === 'FAILED_HISTORY' && missingHistory > 0}
                 onClick={() => setFilter(item.id)}
               >
                 <span>{item.label}</span>
-                <span className="wb-pill-count">{formatInteger(filterCounts[item.id])}</span>
+                <span className="wb-pill-count">
+                  {item.id === 'FAILED_HISTORY' && missingHistory > 0
+                    ? missingHistory === flatNodes.length ? '未提供' : '部分未提供'
+                    : formatInteger(counts[item.id])}
+                </span>
               </button>
             ))}
           </div>
@@ -218,7 +230,6 @@ export function ProofTreeTab({
                 const status = nodeStatusMeta(node.status);
                 const selected = selectedItem?.node.node_id === node.node_id;
                 const isCollapsed = collapsed.has(node.node_id);
-                const hasFailures = hasFailureHistory(node);
 
                 return (
                   <li
@@ -272,7 +283,7 @@ export function ProofTreeTab({
                           {node.preferred_tier ? (
                             <span className="wb-chip wb-mono">优{node.preferred_tier}</span>
                           ) : null}
-                          {hasFailures ? <Badge tone="muted">有失败记录</Badge> : null}
+                          {item.hasFailures ? <Badge tone="muted">有失败记录</Badge> : null}
                         </div>
                         <p className="wb-tree-preview wb-mono">{statementFirstLine(node.statement || '')}</p>
                         {(node.claimed_by || node.planner_guidance) ? (

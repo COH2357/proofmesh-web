@@ -375,6 +375,7 @@ export interface HypothesisChange {
 }
 
 export interface CountCounterexample {
+  version?: number;
   failure_id: number;
   disposition: 'PENDING' | 'CONFIRMED' | 'DISMISSED' | string;
   instance: string;
@@ -386,6 +387,7 @@ export interface CountCounterexample {
 }
 
 export interface NegativeCacheEntry {
+  version?: number;
   failure_class: string;
   strategy_fingerprint: string;
   [key: string]: unknown;
@@ -437,6 +439,8 @@ export interface NodeRow {
   harness?: string | null;
   depends_on: string[];
   hypothesis_changes?: HypothesisChange[];
+  /** Current node version only. Older Hosts may omit both the flag and the legacy arrays. */
+  has_failure_history?: boolean | null;
   count_counterexamples?: CountCounterexample[];
   negative_cache?: NegativeCacheEntry[];
   planner_guidance?: string | null;
