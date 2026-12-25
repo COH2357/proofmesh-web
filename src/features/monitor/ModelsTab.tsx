@@ -297,7 +297,12 @@ function DispatchQueueSection() {
         mono: true,
         sortValue: (row) => row.task_id,
         render: (row) => (
-          <Link to={`/workbench/${encodeURIComponent(row.task_id)}`}>{row.task_id}</Link>
+          <Link
+            to={`/workbench/${encodeURIComponent(row.task_id)}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {row.task_id}
+          </Link>
         ),
       },
       {

@@ -56,7 +56,7 @@ export function alertLabel(alert: LiveAlert, needsReplan?: number): string {
 export function alertAction(alert: LiveAlert): { label: string; to: string } {
   switch (alert.code) {
     case 'NEEDS_REPLAN':
-      return { label: '查看需关注任务', to: '/workbench?attention=1' };
+      return { label: '查看任务工作台', to: '/workbench' };
     case 'VERIFIER_CAPACITY':
     case 'VERIFIER_CAPACITY_EXHAUSTED':
     case 'VERIFIER_BACKLOG':
@@ -65,7 +65,7 @@ export function alertAction(alert: LiveAlert): { label: string; to: string } {
     case 'MODULE_BUILD_PENDING':
       return { label: '查看验证容量', to: '/monitor?tab=models' };
     case 'PENDING_REPLAN_PROPOSALS':
-      return { label: '查看待审提案', to: '/workbench?attention=1' };
+      return { label: '查看待审提案', to: '/workbench' };
     case 'EXPIRING_LEASES':
       return { label: '查看任务进度', to: '/monitor?tab=tasks' };
     default:
@@ -73,7 +73,7 @@ export function alertAction(alert: LiveAlert): { label: string; to: string } {
   }
 }
 
-export function sortAlerts(alerts: LiveAlert[]): LiveAlert[] {
+export function sortAlerts<T extends LiveAlert>(alerts: T[]): T[] {
   return alerts
     .map((alert, index) => ({ alert, index, severity: alertSeverity(alert) }))
     .sort((a, b) => ALERT_SEVERITY_ORDER[a.severity] - ALERT_SEVERITY_ORDER[b.severity] || a.index - b.index)

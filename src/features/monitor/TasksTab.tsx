@@ -96,10 +96,14 @@ export function TasksTab({
         sortValue: (row) => row.task_id,
         render: (row) => (
           <div className="task-title-cell">
-            <Link className="task-title-link" to={`/workbench/${encodeURIComponent(row.task_id)}`}>
+            <Link
+              className="task-title-link"
+              to={`/workbench/${encodeURIComponent(row.task_id)}`}
+              onClick={(event) => event.stopPropagation()}
+            >
               {row.module_name || row.task_id}
             </Link>
-            {row.module_name ? <span className="task-module-sub wb-mono">{row.task_id}</span> : null}
+            {row.module_name ? <span className="task-module-sub mono-text">{row.task_id}</span> : null}
           </div>
         ),
       },

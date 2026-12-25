@@ -224,11 +224,34 @@ describe('monitor page', () => {
     expect(within(alerts).getByText('8 个节点等待 Planner 重规划')).toBeInTheDocument();
     expect(within(alerts).getByText('需要处理')).toBeInTheDocument();
     expect(within(alerts).getByRole('link', { name: '查看验证容量' })).toHaveAttribute('href', '/monitor?tab=models');
-    expect(within(alerts).getByRole('link', { name: '查看需关注任务' })).toHaveAttribute(
-      'href',
-      '/workbench?attention=1',
-    );
+    expect(within(alerts).getByRole('link', { name: '查看任务工作台' })).toHaveAttribute('href', '/workbench');
     expect(screen.getByText('v3.0.0')).toBeInTheDocument();
+  });
+
+  it('omits stat units when a metric is not reported', async () => {
+    const snapshot = sampleSnapshot();
+    mockHost(
+      anonymousHost({
+        body: {
+          ...snapshot,
+          outcomes: {
+            ...snapshot.outcomes,
+            tasks_total: undefined,
+            verified_lines: undefined,
+          },
+        },
+      }),
+    );
+    renderMonitor();
+    const tasks = await screen.findByRole('region', { name: '任务' });
+    const totalStat = within(tasks).getByText('任务总数').parentElement!;
+    expect(totalStat.querySelector('.stat-value')).toHaveTextContent('未上报');
+    expect(totalStat.querySelector('.stat-unit')).toBeNull();
+
+    const outcomes = screen.getByRole('region', { name: '成果' });
+    const linesStat = within(outcomes).getByText('验证代码').parentElement!;
+    expect(linesStat.querySelector('.stat-value')).toHaveTextContent('未上报');
+    expect(linesStat.querySelector('small')).toBeNull();
   });
 
   it('never renders member names, worker ids or raw alert messages', async () => {

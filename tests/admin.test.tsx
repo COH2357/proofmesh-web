@@ -498,6 +498,29 @@ describe('Tab 1: Overview & operations', () => {
     expect(table.getByRole('row', { name: 'L2 未上报 —' })).toBeVisible();
   });
 
+  it('omits units for unreported metrics and orders alerts by severity', async () => {
+    const overview = sampleOverview();
+    const live = {
+      ...overview.live,
+      outcomes: { ...overview.live.outcomes, verified_lines: undefined },
+      alerts: [
+        { code: 'WORKER_OUTDATED', message: '节点可升级', severity: 'info' },
+        { code: 'NEEDS_REPLAN', message: '2 个节点需要复查', severity: 'warning' },
+        { code: 'VERIFIER_BACKLOG', message: '作业积压', severity: 'critical' },
+      ],
+    };
+    mockHost(adminBaseRoutes({ '/api/admin/overview': { body: { ...overview, live } } }));
+    renderAdmin('/admin?tab=overview');
+
+    const linesStat = (await screen.findByText('验证代码')).parentElement!;
+    expect(linesStat.querySelector('.stat-value')).toHaveTextContent('未上报');
+    expect(linesStat.querySelector('.stat-unit')).toBeNull();
+
+    const list = linesStat.ownerDocument.querySelector('.alerts')!;
+    const severity = Array.from(list.querySelectorAll('.alert-severity')).map((node) => node.textContent);
+    expect(severity).toEqual(['严重', '警告', '提示']);
+  });
+
   it('renders overview metrics, toggles maintenance with {enabled} after confirm, and triggers hot reload', async () => {
     let maintEnabled = false;
     const { calls } = mockHost(

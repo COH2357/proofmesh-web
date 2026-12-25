@@ -61,7 +61,7 @@ export function OverviewTab({ snapshot }: { snapshot: LiveSnapshot }) {
             label="Prover"
             value={formatInteger(roles?.prover)}
             unit="个"
-            hint={`正在证明 ${formatInteger(online?.provers?.active_leased_nodes)} 个节点`}
+            hint={`正在证明 ${withUnit(formatInteger(online?.provers?.active_leased_nodes), '个节点')}`}
           />
           {showPool && !poolStats.empty && <Stat label="Verifier" value={formatInteger(roles?.verifier)} unit="个" />}
           <Stat label="Planner" value={formatInteger(roles?.planner)} unit="个" />
@@ -78,7 +78,7 @@ export function OverviewTab({ snapshot }: { snapshot: LiveSnapshot }) {
             label="待认领节点"
             value={formatInteger(outcomes?.open_nodes)}
             unit="个"
-            hint={`已认领 ${formatInteger(outcomes?.leased_nodes)} 个`}
+            hint={`已认领 ${withUnit(formatInteger(outcomes?.leased_nodes), '个')}`}
           />
         </dl>
         <TaskStatusBar counts={counts} partial={!complete} />
@@ -104,7 +104,7 @@ export function OverviewTab({ snapshot }: { snapshot: LiveSnapshot }) {
             <Stat
               label="验证通过率"
               value={<PassRateValue value={runtime?.verify_pass_rate_pct} />}
-              hint={`${formatInteger(runtime?.verify_runs_passed)} / ${formatInteger(runtime?.verify_runs_total)} 次`}
+              hint={runsHint(runtime?.verify_runs_passed, runtime?.verify_runs_total)}
             />
             <Stat label="在线 Worker" value={poolStats.online} unit="个" hint={poolStats.registration} />
             <Stat label="槽位占用" value={poolStats.slots} />
@@ -163,6 +163,18 @@ function Panel({
   );
 }
 
+/** Appends a unit only when the metric was actually reported. */
+function withUnit(value: string, unit: string): string {
+  return value === NOT_REPORTED ? value : `${value} ${unit}`;
+}
+
+function runsHint(passed: number | null | undefined, total: number | null | undefined): string {
+  const left = formatInteger(passed);
+  const right = formatInteger(total);
+  if (left === NOT_REPORTED || right === NOT_REPORTED) return NOT_REPORTED;
+  return `${left} / ${right} 次`;
+}
+
 function Stat({
   label,
   value,
@@ -176,7 +188,7 @@ function Stat({
   emphasis?: boolean;
   unit?: string;
 }) {
-  const unitNode = unit ? <span className="stat-unit">{unit}</span> : null;
+  const unitNode = unit && value !== NOT_REPORTED ? <span className="stat-unit">{unit}</span> : null;
   return (
     <div className={emphasis ? 'stat stat-emphasis' : 'stat'}>
       <dt>{label}</dt>

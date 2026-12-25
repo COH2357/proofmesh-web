@@ -13,8 +13,8 @@ import { commands } from '@/api/endpoints';
 import type { AdminOverview, CommandResult } from '@/api/types';
 import { Badge, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { PassRateValue } from '@/components/PassRateValue';
-import { alertAction, alertLabel, alertSeverity, ALERT_SEVERITY_LABEL } from '@/core/alerts';
-import { formatCompact, formatDuration, formatInteger } from '@/core/format';
+import { alertAction, alertLabel, alertSeverity, ALERT_SEVERITY_LABEL, sortAlerts } from '@/core/alerts';
+import { formatCompact, formatDuration, formatInteger, NOT_REPORTED } from '@/core/format';
 import { VerifierCapacityTable } from '@/components/VerifierCapacityTable';
 import { verifierPoolStats } from '@/core/verifierPool';
 import { useSession } from '@/core/session';
@@ -125,7 +125,8 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
   const verifiers = online?.verifiers;
   const poolStats = verifierPoolStats(verifiers);
   const roles = online?.role_counts;
-  const alerts = overview.live?.alerts ?? [];
+  const alerts = sortAlerts(overview.live?.alerts ?? []);
+  const verifiedLinesText = formatCompact(outcomes?.verified_lines);
   const maintenanceEnabled = Boolean(overview.maintenance?.enabled);
   const maintenanceUpdatedAt = overview.maintenance?.updated_at;
   const pendingGithub = overview.github?.requests?.length ?? 0;
@@ -395,7 +396,10 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
             <div className="stat">
               <dt>验证代码</dt>
               <dd>
-                <span className="stat-value">{formatCompact(outcomes?.verified_lines)}<span className="stat-unit">行</span></span>
+                <span className="stat-value">
+                  {verifiedLinesText}
+                  {verifiedLinesText === NOT_REPORTED ? null : <span className="stat-unit">行</span>}
+                </span>
                 <small>待审提案 {formatInteger(outcomes?.pending_replan_proposals)}</small>
               </dd>
             </div>
