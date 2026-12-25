@@ -222,7 +222,7 @@ describe('join page — Verifier node onboarding', () => {
       '不签署或提交',
       'pm-verifier-server',
       '选择 4',
-      '自动更新（可选）',
+      '自动更新（默认开启）',
       '--auto-upgrade',
       '-AutoUpgrade',
       '--no-auto-upgrade',
@@ -235,7 +235,7 @@ describe('join page — Verifier node onboarding', () => {
     );
   });
 
-  it('toggles Verifier auto-upgrade command, security notice, and AI prompt on stable v3 channels', async () => {
+  it('defaults Verifier auto-upgrade ON and toggles command, security notice, and AI prompt on stable v3 channels', async () => {
     const production = 'https://proofmesh.goldbach.tech';
     vi.stubEnv('VITE_API_BASE', production);
     vi.stubEnv('VITE_PROOFMESH_INSTALLER_CHANNEL', 'v3-dist');
@@ -252,49 +252,51 @@ describe('join page — Verifier node onboarding', () => {
     renderJoin('/join');
     const wizard = screen.getByRole('region', { name: '一键接入向导' });
     const toggle = await within(wizard).findByRole('switch', { name: /开启验证节点自动更新/ });
-    expect(toggle).not.toBeChecked();
-    expect(within(wizard).queryByText(/\/var\/run\/docker\.sock/)).not.toBeInTheDocument();
-
-    fireEvent.click(within(wizard).getByRole('tab', { name: 'Linux / WSL' }));
-    expect(document.querySelector('.install-command')).toHaveTextContent(
-      'curl -fsSL https://proofmesh.goldbach.tech/client/v3/install.sh | sh',
-    );
-
-    fireEvent.click(toggle);
     expect(toggle).toBeChecked();
+    expect(within(wizard).getByRole('note')).toHaveTextContent('/var/run/docker.sock');
+    expect(within(wizard).getByRole('note')).toHaveTextContent('--no-auto-upgrade');
+
+    // Prover-only default stays free of --auto-upgrade so Prover installs never fail CLI role validation.
+    fireEvent.click(within(wizard).getByRole('tab', { name: 'Linux / WSL' }));
     const posixBase = 'curl -fsSL https://proofmesh.goldbach.tech/client/v3/install.sh | sh';
     const posixAuto = 'curl -fsSL https://proofmesh.goldbach.tech/client/v3/install.sh | sh -s -- --auto-upgrade';
-    expect(document.querySelector('.install-command')).toHaveTextContent(posixAuto);
-    expect(within(wizard).getByRole('note')).toHaveTextContent('/var/run/docker.sock');
-    expect(within(wizard).getByRole('note')).toHaveTextContent('替换为关闭参数');
-    expect(within(wizard).getByRole('note')).toHaveTextContent('--no-auto-upgrade');
-    await act(async () => {
-      fireEvent.click(within(wizard).getByRole('button', { name: '复制安装命令' }));
-    });
-    expect(writeText).toHaveBeenCalledWith(posixAuto);
-
+    const posixNoAuto = 'curl -fsSL https://proofmesh.goldbach.tech/client/v3/install.sh | sh -s -- --no-auto-upgrade';
+    expect(document.querySelector('.install-command')).toHaveTextContent(posixBase);
     await act(async () => {
       fireEvent.click(within(wizard).getByRole('button', { name: '复制开工提示词' }));
     });
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`使用安装命令 ${posixBase}。`));
     expect(writeText).not.toHaveBeenLastCalledWith(expect.stringContaining('--auto-upgrade'));
 
-    fireEvent.click(within(wizard).getByRole('tab', { name: 'Windows' }));
-    const winBase = 'irm https://proofmesh.goldbach.tech/client/v3/install.ps1 | iex';
-    const winAuto = '& ([scriptblock]::Create((irm https://proofmesh.goldbach.tech/client/v3/install.ps1))) -AutoUpgrade';
-    expect(document.querySelector('.install-command')).toHaveTextContent(winAuto);
-
+    // Selecting Verifier attaches --auto-upgrade by default.
     const verifierCheckbox = within(wizard).getByRole('checkbox', { name: /^Verifier/ });
     fireEvent.click(verifierCheckbox);
+    expect(document.querySelector('.install-command')).toHaveTextContent(posixAuto);
+    await act(async () => {
+      fireEvent.click(within(wizard).getByRole('button', { name: '复制安装命令' }));
+    });
+    expect(writeText).toHaveBeenCalledWith(posixAuto);
+
+    // Windows + Verifier attaches -AutoUpgrade by default.
+    fireEvent.click(within(wizard).getByRole('tab', { name: 'Windows' }));
+    const winAuto = '& ([scriptblock]::Create((irm https://proofmesh.goldbach.tech/client/v3/install.ps1))) -AutoUpgrade';
+    const winNoAuto = '& ([scriptblock]::Create((irm https://proofmesh.goldbach.tech/client/v3/install.ps1))) -NoAutoUpgrade';
+    expect(document.querySelector('.install-command')).toHaveTextContent(winAuto);
     expect(within(wizard).getByText(/我已确认开启 Verifier 自动更新/)).toHaveTextContent(winAuto);
     await act(async () => {
       fireEvent.click(within(wizard).getByRole('button', { name: '复制开工提示词' }));
     });
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`使用安装命令 ${winAuto}。`));
 
+    // Toggling OFF with Verifier selected explicitly switches to -NoAutoUpgrade / --no-auto-upgrade.
     fireEvent.click(toggle);
-    expect(document.querySelector('.install-command')).toHaveTextContent(winBase);
-    expect(within(wizard).queryByRole('note')).not.toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+    expect(document.querySelector('.install-command')).toHaveTextContent(winNoAuto);
+    expect(within(wizard).getByText(/我已选择关闭 Verifier 自动更新/)).toHaveTextContent(winNoAuto);
+    expect(within(wizard).getByRole('note')).toHaveTextContent('-NoAutoUpgrade');
+
+    fireEvent.click(within(wizard).getByRole('tab', { name: 'Linux / WSL' }));
+    expect(document.querySelector('.install-command')).toHaveTextContent(posixNoAuto);
   });
 
   it('hides the Verifier auto-upgrade toggle on DEV staging channels and notes fixed-image policy', async () => {
