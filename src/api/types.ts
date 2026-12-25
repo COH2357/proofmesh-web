@@ -631,7 +631,7 @@ export type TaskPolicyResult = Pick<
   'task_id' | 'module_name' | 'status' | 'backend' | 'owner_planner' | 'co_planners' | 'priority' | 'tags' | 'catalogue_paused' | 'dispatch_enabled'
 >;
 
-/** MCP `set_node_dispatch` arguments (task managers). `reason` is required when pausing. */
+/** Canonical MCP `update_node(action="dispatch")` arguments. `reason` is required when pausing. */
 export interface SetNodeDispatchArgs {
   task_id: string;
   node_ids: string[];

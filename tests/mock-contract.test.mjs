@@ -1406,12 +1406,33 @@ describe('v2 · MCP JSON-RPC (canonical v4.2 tools)', () => {
     assert.equal((await api.post('/mcp', rpc('submit_proof'), null)).status, 401);
   });
 
+  it('reads task views, dispatchable work and verified lemmas through canonical tools', async () => {
+    const task_id = 'L-task-001';
+    const overview = toolPayload(await api.post('/mcp', rpc('inspect_task', { view: 'overview', task_id }), 'dev-planner'));
+    const merged = rpc('inspect_task', { view: 'merged', task_id });
+    assert.equal((await api.post('/mcp', merged, 'dev-prover')).body.error.code, -32003);
+    assert.match(toolPayload(await api.post('/mcp', merged, 'dev-planner')).merged_source, /lemma/);
+    const missing = await api.post('/mcp', rpc('inspect_task', { view: 'merged', task_id: 'L-nope' }), 'dev-planner');
+    assert.equal(missing.body.result.isError, true);
+
+    const open = toolPayload(await api.post('/mcp', rpc('list_work', { view: 'open_nodes', task_id }), 'dev-prover'));
+    assert.ok(open.nodes.length > 0);
+    assert.deepEqual(open.nodes, overview.nodes.filter((node) => node.status === 'OPEN' && !node.dispatch_paused));
+
+    const search = rpc('search_knowledge', { scope: 'lemmas', task_id, query: 'lemma' });
+    const { results } = toolPayload(await api.post('/mcp', search, 'dev-prover'));
+    assert.ok(results.length > 0);
+    assert.deepEqual(results.map((row) => row.node_id), overview.nodes.filter((node) => node.status === 'VERIFIED').map((node) => node.node_id));
+  });
+
   it('lists role-scoped canonical tools and executes claim_node + submit_proof + update_node + replan_node', async () => {
     const proverTools = (await api.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'dev-prover')).body.result.tools.map((tool) => tool.name);
     const plannerTools = (await api.post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'dev-planner')).body.result.tools.map((tool) => tool.name);
     assert.ok(proverTools.includes('submit_proof') && proverTools.includes('claim_node') && proverTools.includes('task_notes'));
     assert.ok(!proverTools.includes('update_node') && !proverTools.includes('replan_node'));
     assert.ok(plannerTools.includes('update_node') && plannerTools.includes('replan_node'));
+    assert.ok(proverTools.includes('list_work') && proverTools.includes('search_knowledge'));
+    assert.ok(plannerTools.includes('inspect_task'));
 
     // Claim an OPEN node then draft-verify on it (DEC-17 A)
     const unleasedDraft = await api.post('/mcp', rpc('submit_proof', {
