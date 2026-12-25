@@ -48,7 +48,7 @@
 
 .admin-gate h2 {
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -77,7 +77,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--accent-soft);
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
 }
 
 .admin-callout[data-tone='pit'] {
@@ -120,7 +120,7 @@
 
 .admin-secret-head strong {
   color: var(--text);
-  font-size: 14.5px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -150,7 +150,7 @@
 
 .admin-op-info strong {
   color: var(--text);
-  font-size: 14.5px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -182,7 +182,7 @@
 .admin-filter-summary {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -228,14 +228,14 @@
 .admin-setting-head label,
 .admin-setting-title {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .admin-setting-key {
   color: var(--subtle);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .admin-setting-meta {
@@ -244,7 +244,7 @@
   align-items: center;
   gap: 8px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -267,7 +267,7 @@
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--pit) 14%, transparent);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 /* Multi-line text & badges inside tables */
@@ -284,7 +284,7 @@
   margin-top: 2px;
   color: var(--subtle);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .admin-cell-actions {
@@ -306,7 +306,7 @@
   background: none;
   color: var(--accent-text);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   text-align: left;
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
@@ -320,7 +320,7 @@
 
 .admin-mono-textarea {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
 }
 
@@ -331,7 +331,7 @@
   align-items: center;
   gap: 7px;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -363,7 +363,7 @@
 .admin-details summary {
   cursor: pointer;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 500;
   list-style: none;
   display: flex;
@@ -413,7 +413,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 /* Responsive adjustments */

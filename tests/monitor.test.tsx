@@ -201,7 +201,7 @@ describe('monitor page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '集群监控' })).toBeInTheDocument();
     const online = await screen.findByRole('region', { name: '在线' });
     expect(within(online).getByText('44')).toBeInTheDocument();
-    expect(within(online).getByText('领取中 28 个节点')).toBeInTheDocument();
+    expect(within(online).getByText('正在证明 28 个节点')).toBeInTheDocument();
 
     const tasks = screen.getByRole('region', { name: '任务' });
     expect(within(tasks).getByText('368')).toBeInTheDocument();
@@ -219,9 +219,15 @@ describe('monitor page', () => {
     expect(within(verifiers).getByText('通过 1')).toBeInTheDocument();
     expect(within(verifiers).getByText('失败 1')).toBeInTheDocument();
 
-    const alerts = screen.getByRole('region', { name: '提醒' });
+    const alerts = screen.getByRole('region', { name: /项需要关注/ });
     expect(within(alerts).getByText('部分验证节点有可用升级')).toBeInTheDocument();
     expect(within(alerts).getByText('8 个节点等待 Planner 重规划')).toBeInTheDocument();
+    expect(within(alerts).getByText('需要处理')).toBeInTheDocument();
+    expect(within(alerts).getByRole('link', { name: '查看验证容量' })).toHaveAttribute('href', '/monitor?tab=models');
+    expect(within(alerts).getByRole('link', { name: '查看需关注任务' })).toHaveAttribute(
+      'href',
+      '/workbench?attention=1',
+    );
     expect(screen.getByText('v3.0.0')).toBeInTheDocument();
   });
 
@@ -1324,7 +1330,7 @@ describe('monitor helpers', () => {
   it('labels alerts by code only', () => {
     expect(alertLabel({ code: 'NEEDS_REPLAN' })).toBe('有节点等待 Planner 重规划');
     expect(alertLabel({ code: 'EXPIRING_LEASES' })).toBe('部分节点租约即将到期');
-    expect(alertLabel({ code: 'CAPACITY_LOW' })).toBe('集群提醒 CAPACITY_LOW');
+    expect(alertLabel({ code: 'CAPACITY_LOW' })).toBe('集群状态发生变化，需要关注');
     expect(alertLabel({ code: '<script>' })).toBe('集群提醒');
     expect(alertLabel({})).toBe('集群提醒');
   });

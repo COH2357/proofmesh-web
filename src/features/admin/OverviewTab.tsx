@@ -6,12 +6,14 @@
  */
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { hasVerifierPool } from '@/api/config';
 import { ApiError, errorMessage } from '@/api/client';
 import { commands } from '@/api/endpoints';
 import type { AdminOverview, CommandResult } from '@/api/types';
 import { Badge, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { PassRateValue } from '@/components/PassRateValue';
+import { alertAction, alertLabel, alertSeverity, ALERT_SEVERITY_LABEL } from '@/core/alerts';
 import { formatCompact, formatDuration, formatInteger } from '@/core/format';
 import { VerifierCapacityTable } from '@/components/VerifierCapacityTable';
 import { verifierPoolStats } from '@/core/verifierPool';
@@ -55,6 +57,20 @@ function buildTone(status: string): 'flesh' | 'skin' | 'pit' | 'muted' {
   if (upper === 'BUILDING' || upper === 'PENDING') return 'skin';
   if (upper === 'FAILED' || upper === 'ERROR') return 'pit';
   return 'muted';
+}
+
+const BUILD_STATUS_LABEL: Record<string, string> = {
+  READY: '构建就绪',
+  OK: '构建就绪',
+  DONE: '构建完成',
+  BUILDING: '构建中',
+  PENDING: '等待构建',
+  FAILED: '构建失败',
+  ERROR: '构建失败',
+};
+
+function buildStatusLabel(status: string): string {
+  return BUILD_STATUS_LABEL[status.toUpperCase()] ?? '未知状态';
 }
 
 export interface OverviewTabProps {
@@ -189,7 +205,7 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
     {
       key: 'status',
       header: '构建状态',
-      render: (row) => <Badge tone={buildTone(row.status)}>{row.status}</Badge>,
+      render: (row) => <Badge tone={buildTone(row.status)} title={row.status}>{buildStatusLabel(row.status)}</Badge>,
       sortValue: (row) => row.status,
     },
     { key: 'worker', header: '构建节点', render: (row) => row.assigned_worker, mono: true, hideOnMobile: true },
@@ -319,8 +335,8 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
               <dd>
                 <span className="stat-value">{formatInteger(online?.total_nodes)}</span>
                 <small>
-                  P {formatInteger(roles?.planner)} · Pr {formatInteger(roles?.prover)}
-                  {showPool && !poolStats.empty && ` · V ${formatInteger(verifiers?.online_workers ?? roles?.verifier)}`}
+                  Planner {formatInteger(roles?.planner)} · Prover {formatInteger(roles?.prover)}
+                  {showPool && !poolStats.empty && ` · Verifier ${formatInteger(verifiers?.online_workers ?? roles?.verifier)}`}
                 </small>
               </dd>
             </div>
@@ -373,13 +389,13 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
                 <span className="stat-value">
                   {formatInteger(outcomes?.open_nodes)} / {formatInteger(outcomes?.leased_nodes)}
                 </span>
-                <small>待重拆 {formatInteger(outcomes?.needs_replan_nodes)}</small>
+                <small>待重规划 {formatInteger(outcomes?.needs_replan_nodes)}</small>
               </dd>
             </div>
             <div className="stat">
               <dt>验证代码</dt>
               <dd>
-                <span className="stat-value">{formatCompact(outcomes?.verified_lines)}</span>
+                <span className="stat-value">{formatCompact(outcomes?.verified_lines)}<span className="stat-unit">行</span></span>
                 <small>待审提案 {formatInteger(outcomes?.pending_replan_proposals)}</small>
               </dd>
             </div>
@@ -455,11 +471,15 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
           ) : (
             <ul className="alerts">
               {alerts.map((alert, index) => (
-                <li key={`${alert.code}-${index}`} data-severity={alert.severity || 'info'}>
-                  <Badge tone={alert.severity === 'warning' || alert.severity === 'critical' || alert.severity === 'warn' ? 'pit' : 'muted'}>
-                    {alert.code}
-                  </Badge>
-                  <span>{alert.message}</span>
+                <li key={`${alert.code}-${index}`} data-severity={alertSeverity(alert)}>
+                  <div className="admin-alert-heading">
+                    <span className="alert-severity">{ALERT_SEVERITY_LABEL[alertSeverity(alert)]}</span>
+                    <strong>{alertLabel(alert, outcomes?.needs_replan_nodes)}</strong>
+                  </div>
+                  <span className="hint">{alert.message}</span>
+                  <Link className="text-link" to={alertAction(alert).to}>
+                    {alertAction(alert).label}
+                  </Link>
                 </li>
               ))}
             </ul>
