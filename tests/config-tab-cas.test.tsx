@@ -301,4 +301,174 @@ describe('ConfigTab optimistic concurrency (CAS) & reset draft preservation', ()
     expect(await within(card).findByText(/409 冲突/)).toBeInTheDocument();
     expect(input.value).toBe('12');
   });
+
+  it('advances expected immediately from the POST response so a rapid follow-up edit while onSaved() is pending sends v2 instead of stale v1', async () => {
+    let serverSetting = { value: 10, startup: 5, overridden: true, version: 1 };
+    let settingsGets = 0;
+    let releaseSecondGet!: () => void;
+    const secondGetGate = new Promise<void>((resolve) => {
+      releaseSecondGet = resolve;
+    });
+
+    const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost');
+      const method = init?.method ?? 'GET';
+      const path = `${url.pathname}${url.search}`;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path, body });
+
+      if (method === 'GET' && path === '/api/web/bootstrap') {
+        return new Response(
+          JSON.stringify({
+            github_enabled: true,
+            github_username: 'ada',
+            github_bound: true,
+            installer_origin: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (method === 'GET' && path === '/api/health') {
+        return new Response(
+          JSON.stringify({ ok: true, role: 'admin', roles: ['admin'], member_id: 'ada' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (method === 'GET' && path === '/api/site-notices') {
+        return new Response(JSON.stringify({ notices: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (method === 'GET' && path === '/api/admin/settings') {
+        settingsGets += 1;
+        if (settingsGets === 2) {
+          await secondGetGate;
+        }
+        return new Response(JSON.stringify({ lease_seconds: { ...serverSetting } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (method === 'POST' && path === '/api/admin/settings') {
+        if (body?.expected !== serverSetting.version) {
+          return new Response(JSON.stringify({ error: 'setting version mismatch' }), {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        serverSetting = {
+          value: body.value === null ? serverSetting.startup : Number(body.value),
+          startup: 5,
+          overridden: body.value !== null,
+          version: serverSetting.version + 1,
+        };
+        return new Response(JSON.stringify({ ...serverSetting }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderConfigTab();
+
+    const card = (await screen.findAllByText('lease_seconds'))[0].closest('article')!;
+    const input = within(card).getByRole('spinbutton') as HTMLInputElement;
+    expect(within(card).getByText('v1')).toBeInTheDocument();
+
+    // First save: v1 -> v2 (POST returns version: 2, while follow-up GET #2 is still pending).
+    fireEvent.change(input, { target: { value: '20' } });
+    fireEvent.click(within(card).getByRole('button', { name: '保存设置' }));
+
+    await waitFor(() => {
+      expect(settingsGets).toBe(2);
+      expect(input).not.toBeDisabled();
+    });
+    // Card still displays stale prop v1 while GET #2 is in flight.
+    expect(within(card).getByText('v1')).toBeInTheDocument();
+
+    // Admin immediately edits to 25 (dirty = true) BEFORE GET #2 resolves.
+    fireEvent.change(input, { target: { value: '25' } });
+    expect(input.value).toBe('25');
+
+    // Now GET #2 arrives with v2 while dirty = true (sync is blocked by dirty),
+    // and admin submits 25 -> MUST send expected: 2 (not stale 1) and succeed.
+    await act(async () => {
+      releaseSecondGet();
+    });
+    expect(await within(card).findByText('v2')).toBeInTheDocument();
+    expect(input.value).toBe('25');
+
+    fireEvent.click(within(card).getByRole('button', { name: '保存设置' }));
+
+    await waitFor(() => {
+      const posts = calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/settings');
+      expect(posts).toHaveLength(2);
+      expect(posts[0]?.body).toEqual({ key: 'lease_seconds', expected: 1, value: 20 });
+      expect(posts[1]?.body).toEqual({ key: 'lease_seconds', expected: 2, value: 25 });
+    });
+    expect(within(card).queryByText(/409 冲突/)).not.toBeInTheDocument();
+    expect(await within(card).findByText('v3')).toBeInTheDocument();
+  });
+
+  it('advances value-based expected immediately in ControlSettingCard on rapid follow-up edits before overview refreshes', async () => {
+    let serverValue = 8;
+    const control = {
+      key: 'max_concurrency',
+      label: '最大并发',
+      help: '同时运行的验证任务数',
+      value: 8,
+      startup: 4,
+      overridden: true,
+      integer: true,
+    };
+
+    const { calls } = mockHost(
+      baseRoutes({
+        '/api/admin/settings': { body: { controls: [control], deployment: [], version: null } },
+        'POST /api/admin/settings': (init) => {
+          const body = JSON.parse(String(init?.body)) as { key: string; expected: unknown; value: unknown };
+          if (body.expected !== serverValue) {
+            return { status: 409, body: { error: 'control value mismatch' } };
+          }
+          serverValue = body.value === null ? control.startup : Number(body.value);
+          return { body: { ok: true, key: control.key, value: serverValue } };
+        },
+      }),
+    );
+
+    // onRefreshOverview intentionally does NOT rerender new props yet (simulating slow/failed overview refetch).
+    renderConfigTab(makeOverview([control]), vi.fn());
+
+    const card = (await screen.findByText('max_concurrency')).closest('article')!;
+    const input = within(card).getByRole('spinbutton') as HTMLInputElement;
+
+    // Save 1: 8 -> 12
+    fireEvent.change(input, { target: { value: '12' } });
+    fireEvent.click(within(card).getByRole('button', { name: '应用' }));
+
+    await waitFor(() => {
+      const posts = calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/settings');
+      expect(posts).toHaveLength(1);
+      expect(posts[0]?.body).toEqual({ key: 'max_concurrency', expected: 8, value: 12 });
+      expect(input).not.toBeDisabled();
+    });
+
+    // Save 2 immediately before overview prop updates: MUST send expected: 12 (not stale 8).
+    fireEvent.change(input, { target: { value: '16' } });
+    fireEvent.click(within(card).getByRole('button', { name: '应用' }));
+
+    await waitFor(() => {
+      const posts = calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/settings');
+      expect(posts).toHaveLength(2);
+      expect(posts[1]?.body).toEqual({ key: 'max_concurrency', expected: 12, value: 16 });
+    });
+    expect(within(card).queryByText(/409 冲突/)).not.toBeInTheDocument();
+  });
 });

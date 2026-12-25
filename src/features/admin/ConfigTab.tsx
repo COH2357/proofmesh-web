@@ -755,6 +755,28 @@ function NoticesSection({
   );
 }
 
+/** Compute the next CAS `expected` token (and resolved value for resets) immediately
+ *  after a successful `POST /api/admin/settings`, without waiting for the async
+ *  `onSaved()` refetch to deliver updated props. */
+function resolveWriteOutcome(
+  updated: unknown,
+  hasVersion: boolean,
+  startup: unknown,
+  submittedValue: unknown,
+): { hasExpected: boolean; expected: unknown; resolvedValue: unknown; version?: number } {
+  const record =
+    updated && typeof updated === 'object' ? (updated as Record<string, unknown>) : null;
+  const resolvedValue =
+    record && 'value' in record ? record.value : submittedValue === null ? startup : submittedValue;
+  if (record && typeof record.version === 'number') {
+    return { hasExpected: true, expected: record.version, resolvedValue, version: record.version };
+  }
+  if (!hasVersion) {
+    return { hasExpected: true, expected: resolvedValue, resolvedValue };
+  }
+  return { hasExpected: false, expected: undefined, resolvedValue };
+}
+
 /* -------------------------- Versioned Setting Card ------------------------- */
 
 interface VersionedSettingCardProps {
@@ -787,10 +809,10 @@ function VersionedSettingCardBody({
   // Keep the original value and version together, even if a refetch observes
   // the same value at a newer version. Only an explicit reapply changes the base.
   const [edit, setEdit] = useState<{ base: RuntimeSettingValue; draft: string | boolean } | null>(null);
-  const baselineKey = JSON.stringify([entry.value, entry.version ?? null, entry.overridden]);
-  const [saved, setSaved] = useState<{ previous: string; next: RuntimeSettingValue } | null>(null);
-  if (saved && saved.previous !== baselineKey) setSaved(null);
-  const current = saved?.next ?? entry;
+  // A read started before the write may return a fresh copy of the old version.
+  const baseline = entry.version ?? entry;
+  const [saved, setSaved] = useState<{ previous: typeof baseline; next: RuntimeSettingValue } | null>(null);
+  const current = saved?.previous === baseline ? saved.next : entry;
   const base = edit?.base ?? current;
   const changed =
     edit !== null &&
@@ -820,13 +842,14 @@ function VersionedSettingCardBody({
     setConflict(null);
     try {
       const updated = await commands.updateSetting(client, { key: settingKey, expected, value });
+      const outcome = resolveWriteOutcome(updated, typeof base.version === 'number', base.startup, value);
       // A follow-up edit may begin before the post-save GET completes.
       setSaved({
-        previous: baselineKey,
+        previous: baseline,
         next: {
           ...base,
-          value: updated && typeof updated === 'object' && 'value' in updated ? updated.value : value ?? base.startup,
-          version: typeof updated?.version === 'number' ? updated.version : base.version,
+          value: outcome.resolvedValue,
+          version: outcome.version ?? base.version,
         },
       });
       setEdit(null);
@@ -1027,9 +1050,16 @@ function ControlSettingCard({
     setLocalError(null);
     setConflict(null);
     try {
-      await commands.updateSetting(client, { key: control.key, expected, value });
+      const updated = await commands.updateSetting(client, { key: control.key, expected, value });
+      const outcome = resolveWriteOutcome(
+        updated,
+        typeof control.version === 'number',
+        control.startup,
+        value,
+      );
+      if (outcome.hasExpected) setExpected(outcome.expected);
       setDirty(false);
-      if (value === null) setDraft(formatDraft(control.startup));
+      if (value === null) setDraft(formatDraft(outcome.resolvedValue));
       toast.show(`${control.label} 已更新`, { tone: 'success' });
       onSaved();
     } catch (err) {
