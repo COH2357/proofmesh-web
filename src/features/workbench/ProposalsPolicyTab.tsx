@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '@/api/client';
+import { hasGoldbachAdmin } from '@/api/config';
 import { commands } from '@/api/endpoints';
 import type { ProposalRow, TaskDetail, TaskPolicyBody } from '@/api/types';
 import { Badge, LeanCode, Modal, useToast } from '@/components/ui';
+import { isGoldbachGapId } from '@/config/domains';
 import type { QueryResult } from '@/core/hooks';
 import { canApproveProposals, useSession } from '@/core/session';
-import { checkLabel, isGoldbachGapId, parseListInput } from './utils';
+import { checkLabel, parseListInput } from './utils';
 
 export interface ProposalsPolicyTabProps {
   task: TaskDetail;
@@ -153,7 +155,11 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [policySignature]);
 
-  const canEditCataloguePause = isAdmin && isGoldbachGapId(task.task_id);
+  const canEditCataloguePause =
+    isAdmin
+    && hasGoldbachAdmin(bootstrap)
+    && typeof task.catalogue_paused === 'boolean'
+    && isGoldbachGapId(task.task_id);
 
   const savePolicy = async (event: FormEvent) => {
     event.preventDefault();

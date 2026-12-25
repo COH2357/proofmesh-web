@@ -98,7 +98,7 @@ describe('public read-only project browsing (#878)', () => {
     expect(within(notice).getByRole('heading', { name: '公开只读浏览' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute(
       'href',
-      '/auth/github/start',
+      '/auth/github/start?next=%2Fauth%2Fgithub%2Faccount%23welcome',
     );
     expect(screen.queryByRole('button', { name: '新建项目' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.path === '/api/health')).toBe(false);
@@ -205,7 +205,7 @@ describe('public read-only project browsing (#878)', () => {
     expect(within(notice).getByRole('heading', { name: 'GitHub 已登录，尚未绑定 ProofMesh 成员身份' }))
       .toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: '完成加入团队' })).toHaveAttribute('href', '/account');
-    expect(document.querySelector('a[href="/auth/github/start"]')).toBeNull();
+    expect(document.querySelector('a[href^="/auth/github/start"]')).toBeNull();
     expect(screen.queryByRole('link', { name: '使用 GitHub 登录' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '可认领工作' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新建项目' })).not.toBeInTheDocument();

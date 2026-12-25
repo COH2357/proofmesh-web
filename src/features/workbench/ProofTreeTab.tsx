@@ -299,6 +299,7 @@ export function ProofTreeTab({
           taskUpdatedAt={taskUpdatedAt}
           taskId={task.task_id}
           item={selectedItem}
+          serverTime={task.server_time}
           solvability={task.solvability}
           solvabilityTags={task.solvability_tags}
           canManage={canManage}

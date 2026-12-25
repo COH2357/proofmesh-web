@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { SITE } from '@/config/site';
 
 const VERIFIER_GUIDE = 'https://github.com/ProofMesh-org/proofmesh-client#独立验证节点verifier';
 
@@ -10,6 +11,8 @@ interface VerifierEnrollProps {
 
 export function VerifierEnrollSection({ canInstall, dev = false, githubEnabled }: VerifierEnrollProps) {
   const baseId = useId();
+  const { toolchainLabel, minMemoryGiB } = SITE.verifierRequirements;
+  const minMemoryMiB = minMemoryGiB * 1024;
   return (
     <section id="verifier" className="card join-section" aria-labelledby={`${baseId}-title`}>
       <h2 id={`${baseId}-title`}>独立 Verifier 节点</h2>
@@ -28,8 +31,9 @@ export function VerifierEnrollSection({ canInstall, dev = false, githubEnabled }
           <h3 className="step-title"><span className="step-num">1</span>准备环境</h3>
           <p>
             确认目标站点使用 HTTPS 并已启用独立草稿服务。启动 Docker，确保当前用户可以运行 Docker Compose v2（2.17 或更高版本）。
-            镜像包含 Lean 4.36.0 和 Mathlib。请核对容器的 Lean 内存预算
-            （<code className="code-inline">PM_VERIFY_LEAN_MEMORY_MB</code>），至少需要 <strong>8 GiB（8192 MiB）</strong>。
+            镜像包含 {toolchainLabel}。请核对容器的 Lean 内存预算
+            （<code className="code-inline">PM_VERIFY_LEAN_MEMORY_MB</code>），至少需要{' '}
+            <strong>{minMemoryGiB} GiB（{minMemoryMiB} MiB）</strong>。
             若安装器提供的预算偏低，Mathlib 验证可能报告基础设施故障（<code className="code-inline">infra_fault</code>），请联系站点维护者调整。
           </p>
         </li>

@@ -2,23 +2,25 @@
 
 import { useBeforeUnload, useBlocker } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
-import { ApiError, errorMessage } from '@/api/client';
+import { errorMessage } from '@/api/client';
 import { commands, mcpToolResult } from '@/api/endpoints';
-import type { TaskDetail, TaskNote } from '@/api/types';
+import type { TaskDetail } from '@/api/types';
 import { Badge, Modal, useToast } from '@/components/ui';
 import { MarkdownBody, MarkdownEditor } from '@/components/MarkdownPreview';
 import type { QueryResult } from '@/core/hooks';
+import { isVerifierOnlyRoles } from '@/core/roles';
 import { useSession } from '@/core/session';
 import {
   NOTE_KIND_OPTIONS,
   formatTimestamp,
-  isVerifierOnlyRoles,
   noteKindMeta,
+  stripUntrustedDelimiter,
+  type NotesEnvelope,
 } from './utils';
 
 export interface NotesTabProps {
   task: TaskDetail;
-  query: QueryResult<TaskNote[]>;
+  query: QueryResult<NotesEnvelope>;
   onJumpNode: (nodeId: string) => void;
   onNotePosted: () => void;
 }
@@ -49,7 +51,8 @@ export function NotesTab({ task, query, onJumpNode, onNotePosted }: NotesTabProp
   const toast = useToast();
 
   const { data, error, loading, refresh } = query;
-  const notes = data ?? task.recent_notes ?? [];
+  const notes = data?.notes ?? task.recent_notes ?? [];
+  const delimiter = data ? data.untrusted_data_delimiter : task.untrusted_data_delimiter;
   const canPost = connected && rolesReady && !isVerifierOnlyRoles(roles);
   const canBroadcast = isPlanner || isAdmin;
 
@@ -73,25 +76,14 @@ export function NotesTab({ task, query, onJumpNode, onNotePosted }: NotesTabProp
     setBusy(true);
     setFormError('');
     try {
-      try {
-        await commands.postNote(client, task.task_id, {
-          kind,
-          node_id: nodeId || null,
-          content: trimmed,
-        });
-      } catch (postError) {
-        if (!(postError instanceof ApiError) || ![404, 405].includes(postError.status)) {
-          throw postError;
-        }
-        const reply = await commands.callMcpTool(client, 'task_notes', {
-          action: 'post',
-          task_id: task.task_id,
-          kind,
-          content: trimmed,
-          ...(nodeId ? { node_id: nodeId } : {}),
-        });
-        mcpToolResult(reply);
-      }
+      const reply = await commands.callMcpTool(client, 'task_notes', {
+        action: 'post',
+        task_id: task.task_id,
+        kind,
+        content: trimmed,
+        ...(nodeId ? { node_id: nodeId } : {}),
+      });
+      mcpToolResult(reply);
       setContent('');
       setEditorRevision((value) => value + 1);
       setNodeId('');
@@ -110,7 +102,7 @@ export function NotesTab({ task, query, onJumpNode, onNotePosted }: NotesTabProp
       {dirty && <UnsavedNoteGuard />}
       <section className="card stack" aria-label="笔记与公告时间线">
         <div className="section-head">
-          <h2>{data ? `时间线（${data.length}）` : '时间线'}</h2>
+          <h2>{data ? `时间线（${data.notes.length}）` : '时间线'}</h2>
           <button type="button" className="button button-small button-quiet" onClick={refresh} disabled={loading}>
             {loading ? '刷新中…' : '刷新'}
           </button>
@@ -132,12 +124,15 @@ export function NotesTab({ task, query, onJumpNode, onNotePosted }: NotesTabProp
           <ol className="wb-timeline">
             {notes.map((note) => {
               const kindMeta = noteKindMeta(note.kind);
+              const isAuthoritative =
+                note.authority === 'authoritative'
+                || (note.authority === 'planner' && note.kind === 'planner_broadcast');
               return (
                 <li key={String(note.note_id)} className="wb-timeline-item">
                   <div className="wb-timeline-head">
                     <div className="cluster" style={{ gap: 6 }}>
                       <Badge tone={kindMeta.tone}>{kindMeta.label}</Badge>
-                      {note.authority === 'planner' ? <Badge tone="flesh">权威广播</Badge> : null}
+                      {isAuthoritative ? <Badge tone="flesh">权威广播</Badge> : null}
                       <strong className="wb-note-author">{note.author_member || note.author_role}</strong>
                       <span className="hint">{note.author_role}</span>
                       {note.node_id ? (
@@ -152,7 +147,7 @@ export function NotesTab({ task, query, onJumpNode, onNotePosted }: NotesTabProp
                     </div>
                     <time className="hint wb-mono">{formatTimestamp(note.created_at)}</time>
                   </div>
-                  <MarkdownBody source={note.content} className="wb-note-body" />
+                  <MarkdownBody source={stripUntrustedDelimiter(note.content, delimiter)} className="wb-note-body" />
                 </li>
               );
             })}

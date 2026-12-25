@@ -279,14 +279,6 @@
   line-height: 1.55;
 }
 
-.admin-cell-sub {
-  display: block;
-  margin-top: 2px;
-  color: var(--subtle);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-
 .admin-cell-actions {
   display: flex;
   flex-wrap: wrap;

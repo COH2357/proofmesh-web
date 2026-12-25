@@ -1,13 +1,12 @@
 /* Node detail inspector panel shown beside (or below on mobile) the proof tree. */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorMessage } from '@/api/client';
 import { useQuery } from '@/core/hooks';
 import { commands, reads } from '@/api/endpoints';
 import type { CountCounterexample, Solvability } from '@/api/types';
-import { CopyButton } from '@/components/CopyButton';
 import { MarkdownBody } from '@/components/MarkdownPreview';
-import { Badge, LeanCode, useConfirm, useToast } from '@/components/ui';
+import { Badge, CopyButton, LeanCode, useConfirm, useToast } from '@/components/ui';
 import { formatClock, formatSolvabilityTag } from '@/core/format';
 import { useSession } from '@/core/session';
 import {
@@ -38,6 +37,7 @@ export interface NodeInspectorProps {
   taskId: string;
   taskUpdatedAt: number;
   item: FlatTreeNode | null;
+  serverTime?: number | null;
   solvability?: Solvability | null;
   solvabilityTags?: string[] | null;
   canManage: boolean;
@@ -52,6 +52,7 @@ export function NodeInspector({
   taskId,
   taskUpdatedAt,
   item,
+  serverTime,
   solvability,
   solvabilityTags,
   canManage,
@@ -88,6 +89,28 @@ export function NodeInspector({
   const [reviewingCe, setReviewingCe] = useState<CountCounterexample | null>(null);
   const [releasing, setReleasing] = useState(false);
 
+  const [clockOffsetMs, setClockOffsetMs] = useState(() =>
+    typeof serverTime === 'number' && Number.isFinite(serverTime)
+      ? serverTime * 1000 - Date.now()
+      : 0,
+  );
+  useEffect(() => {
+    if (typeof serverTime === 'number' && Number.isFinite(serverTime)) {
+      setClockOffsetMs(serverTime * 1000 - Date.now());
+    }
+  }, [serverTime]);
+
+  const hasActiveLease = Boolean(item?.node.claimed_by && typeof item.node.lease_expires_at === 'number');
+  const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
+  useEffect(() => {
+    setNowMs(Date.now() + clockOffsetMs);
+    if (!hasActiveLease) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now() + clockOffsetMs);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveLease, clockOffsetMs, item?.node.node_id, item?.node.lease_expires_at]);
+
   if (!item) {
     return (
       <aside className="card wb-inspector" aria-label="节点详检">
@@ -108,7 +131,6 @@ export function NodeInspector({
   ].filter(Boolean).join('\n\n') : null;
   const tags = solvability?.tags?.length ? solvability.tags : solvabilityTags ?? [];
   const canReplanStatus = ['OPEN', 'LEASED', 'NEEDS_REPLAN', 'DECOMPOSED'].includes(node.status);
-  const nowMs = Date.now();
 
   const handleRelease = async () => {
     if (releasing) return;

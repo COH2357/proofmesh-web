@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { errorMessage } from '@/api/client';
-import { CopyButton } from '@/components/CopyButton';
+import { CopyButton } from '@/components/ui';
 import { useQuery } from '@/core/hooks';
 import { useSession } from '@/core/session';
 import { readCollection, type ClaimableWork, type MemberCollection, type PendingDelivery } from './memberReads';

@@ -1043,7 +1043,7 @@ function ControlSettingCard({
 
   const handleReload = () => {
     setDirty(false);
-    setExpected(control.value);
+    setExpected(control.version ?? control.value);
     setDraft(formatDraft(control.value));
     setConflict(null);
     setLocalError(null);

@@ -1,41 +1,27 @@
-/* Section 1 — One-click quick-start wizard + client artifact manifest. */
+/* Section 1 — One-click quick-start wizard (v3+ installer). */
 
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import { ApiError } from '@/api/client';
-import { paths } from '@/api/endpoints';
-import type { ClientBundleManifest } from '@/api/types';
-import { CopyButton } from '@/components/CopyButton';
+import { SITE } from '@/config/site';
 import { InstallCommand } from '@/components/InstallCommand';
-import { Badge } from '@/components/ui';
-import { MemberRoles } from './MemberRoles';
-import { formatInteger } from '@/core/format';
-import type { QueryResult } from '@/core/hooks';
+import { CopyButton } from '@/components/ui';
 import { useSession } from '@/core/session';
 import { useSlidingIndicator } from '@/core/useSlidingIndicator';
+import { MemberRoles } from './MemberRoles';
 import {
   PLATFORMS,
   detectPlatform,
-  extractBundleInfo,
   installCommand,
   type installerChannel,
   type Platform,
 } from './install';
 
-function formatArchiveSize(bytes: number | null): string | null {
-  if (bytes === null) return null;
-  if (bytes >= 1024 * 1024) return `${Number((bytes / (1024 * 1024)).toFixed(2))} MiB`;
-  if (bytes >= 1024) return `${Number((bytes / 1024).toFixed(1))} KiB`;
-  return `${formatInteger(bytes)} B`;
-}
-
 interface QuickStartProps {
   channel: ReturnType<typeof installerChannel>;
-  bundleQuery: QueryResult<ClientBundleManifest>;
   v3: boolean;
   canInstallVerifier: boolean;
 }
 
-export function QuickStartSection({ channel, bundleQuery, v3, canInstallVerifier }: QuickStartProps) {
+export function QuickStartSection({ channel, v3, canInstallVerifier }: QuickStartProps) {
   const { bootstrap, bootstrapReady } = useSession();
   const [platform, setPlatform] = useState<Platform>(detectPlatform);
   const tabsRef = useSlidingIndicator<HTMLDivElement>(platform);
@@ -44,7 +30,7 @@ export function QuickStartSection({ channel, bundleQuery, v3, canInstallVerifier
 
   const [selected, setSelected] = useState(['prover']);
   const [autoUpgrade, setAutoUpgrade] = useState(false);
-  const { scripts: origin, dev, external } = channel;
+  const { scripts: origin, dev } = channel;
 
   const canAutoUpgrade = canInstallVerifier && !dev;
   const autoUpgradeEnabled = canAutoUpgrade && autoUpgrade;
@@ -56,26 +42,22 @@ export function QuickStartSection({ channel, bundleQuery, v3, canInstallVerifier
     ? installCommand(platform, origin, promptAutoUpgrade ? { autoUpgrade: 'enable' } : undefined)
     : null;
   const current = PLATFORMS.find((item) => item.id === platform) ?? PLATFORMS[0];
-  const bundle = extractBundleInfo(bundleQuery.data);
   const authorization = bootstrap.github_enabled
     ? '在 GitHub 输入终端显示的一次性设备码'
     : '按安装器提示完成凭据配置';
-  const manifestStatus = bundleQuery.error instanceof ApiError ? bundleQuery.error.status : null;
   const prompt = [
     `请帮我接入 ProofMesh，身份为 ${selected.join('+')}，使用 Host 返回的成员 ID。`,
     `使用安装命令 ${promptCommand}。`,
     `由我本人${authorization}。Planner 需要管理员授权。`,
-    selected.includes('verifier') ? '请先确认站点已启用独立草稿服务，检查 Docker 和 Compose v2（至少 2.17）。安装后核对 Lean 内存预算至少为 8 GiB，并确认草稿自检通过。' : '',
+    selected.includes('verifier')
+      ? `请先确认站点已启用独立草稿服务，检查 Docker 和 Compose v2（至少 2.17）。安装后核对 Lean 内存预算至少为 ${SITE.verifierRequirements.minMemoryGiB} GiB，并确认草稿自检通过。`
+      : '',
     promptAutoUpgrade
       ? '我已确认开启 Verifier 自动更新（受限 Watchtower 挂载 /var/run/docker.sock，仅每小时轮询更新本验证节点并配合 780s 排空）。'
       : '',
     selected.some((role) => role !== 'verifier') ? '按安装器输出配置 MCP，保留现有服务。' : '仅选 Verifier 无需 MCP。',
     '请勿读取或输出令牌。验证连接后汇报结果，暂不领取任务。',
   ].join('');
-  const sizeText = formatArchiveSize(bundle.sizeBytes);
-
-  const archiveUrl = origin ? `${origin}${paths.clientArchive()}` : paths.clientArchive();
-  const digestUrl = origin ? `${origin}${paths.clientArchiveDigest()}` : paths.clientArchiveDigest();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = PLATFORMS.findIndex((item) => item.id === platform);
@@ -224,65 +206,6 @@ export function QuickStartSection({ channel, bundleQuery, v3, canInstallVerifier
           )}
         </div>
       )}
-      {!external && <div className="artifact-grid" aria-label="客户端制品状态与校验">
-        <div className="cluster">
-          <span className="field-label">客户端制品清单</span>
-          {!bundleQuery.data && (bundleQuery.loading || !bundleQuery.error) ? (
-            <Badge tone="muted">读取中…</Badge>
-          ) : bundleQuery.data ? (
-            <Badge tone="flesh">
-              {bundle.version ? `v${bundle.version}` : '已托管'}
-            </Badge>
-          ) : (
-            <>
-              <Badge tone="muted">
-                {manifestStatus === 404 ? '当前 Host 未托管制品清单'
-                  : manifestStatus === 0 ? '制品清单读取超时' : '制品清单暂不可用'}
-              </Badge>
-              <button type="button" className="button button-small" onClick={bundleQuery.refresh}>重试</button>
-            </>
-          )}
-          {sizeText ? <span className="card-meta">{sizeText}</span> : null}
-        </div>
-
-        {bundle.sha256 ? (
-          <div className="artifact-row">
-            <div className="artifact-info">
-              <span className="artifact-label">SHA-256 摘要</span>
-              <span className="artifact-value">{bundle.sha256}</span>
-            </div>
-            <div className="artifact-actions">
-              <CopyButton text={bundle.sha256} label="SHA-256 摘要" />
-            </div>
-          </div>
-        ) : null}
-
-        <div className="artifact-row">
-          <div className="artifact-info">
-            <span className="artifact-label">客户端归档下载</span>
-            <span className="artifact-value">{archiveUrl}</span>
-          </div>
-          <div className="artifact-actions">
-            <a className="button button-small button-quiet" href={archiveUrl}>
-              下载归档
-            </a>
-            <CopyButton text={archiveUrl} label="客户端归档地址" />
-          </div>
-        </div>
-
-        <div className="artifact-row">
-          <div className="artifact-info">
-            <span className="artifact-label">SHA-256 校验文件</span>
-            <span className="artifact-value">{digestUrl}</span>
-          </div>
-          <div className="artifact-actions">
-            <a className="button button-small button-quiet" href={digestUrl}>
-              查看校验文件
-            </a>
-            <CopyButton text={digestUrl} label="校验文件地址" />
-          </div>
-        </div>
-      </div>}
     </section>
   );
 }
