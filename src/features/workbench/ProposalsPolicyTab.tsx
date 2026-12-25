@@ -175,7 +175,9 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
     }
     const nextTags = parseListInput(tagsRaw);
     const prevTags = task.tags ?? [];
+    // A single Host tag can contain a comma, so untouched input may not round-trip through the parser.
     const tagsChanged =
+      tagsRaw !== prevTags.join(', ') &&
       JSON.stringify([...nextTags].sort()) !== JSON.stringify([...prevTags].sort());
 
     // Unchanged fields could overwrite newer values. Either planner key also triggers a membership check.

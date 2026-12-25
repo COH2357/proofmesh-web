@@ -1125,6 +1125,20 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(screen.getByLabelText(/协作 Planner/)).toBeDisabled();
   });
 
+  it('omits untouched tags containing commas when a co-planner edits priority', async () => {
+    writeStoredToken('tok-planner');
+    const { calls } = mockHost(authRoutes('planner', {
+      ...overviewRoutes({ ...makeDeepTaskDetail(), tags: ['a,b', '甲，乙'] }),
+      'POST /api/tasks/L-deep-tree-069/policy': { body: { priority: 25 } },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    expect(await screen.findByLabelText(/任务标签/)).toHaveValue('a,b, 甲，乙');
+    fireEvent.change(screen.getByLabelText(/优先级/), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存任务策略' }));
+    expect(await screen.findByText('任务策略已更新')).toBeVisible();
+    expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({ priority: 25 });
+  });
+
   it('preserves a newer dispatch pause when the owner saves only priority from a stale form', async () => {
     writeStoredToken('tok-planner');
     let task = makeDeepTaskDetail();
@@ -1151,7 +1165,7 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     await waitFor(() => expect(dispatch).not.toBeChecked());
   });
 
-  it('skips unchanged policy but sends explicit dispatch and membership clears', async () => {
+  it('skips unchanged policy but sends explicit dispatch, membership and tag clears', async () => {
     writeStoredToken('tok-admin');
     const { calls } = mockHost(authRoutes('admin', {
       ...overviewRoutes({ ...makeDeepTaskDetail(), owner_planner: 'chen' }),
@@ -1165,6 +1179,7 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
 
     fireEvent.change(screen.getByLabelText('负责 Planner'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText(/协作 Planner/), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/任务标签/), { target: { value: '' } });
     fireEvent.click(screen.getByRole('switch', { name: /允许派发此任务/ }));
     fireEvent.click(save);
     expect(await screen.findByText('任务策略已更新')).toBeVisible();
@@ -1172,6 +1187,8 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
       dispatch_enabled: false,
       owner_planner: null,
       co_planners: [],
+      tags: [],
+      expected_tags: ['goldbach', 'issue-69'],
     });
   });
 
