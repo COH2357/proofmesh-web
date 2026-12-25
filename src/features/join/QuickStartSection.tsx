@@ -29,18 +29,21 @@ export function QuickStartSection({ channel, v3, canInstallVerifier }: QuickStar
   const baseId = useId();
 
   const [selected, setSelected] = useState(['prover']);
-  const [autoUpgrade, setAutoUpgrade] = useState(false);
+  const [autoUpgrade, setAutoUpgrade] = useState(true);
   const { scripts: origin, dev } = channel;
 
   const canAutoUpgrade = canInstallVerifier && !dev;
   const autoUpgradeEnabled = canAutoUpgrade && autoUpgrade;
+  const verifierSelected = selected.includes('verifier');
+  const verifierCommandOpts =
+    canAutoUpgrade && verifierSelected
+      ? ({ autoUpgrade: autoUpgradeEnabled ? 'enable' : 'disable' } as const)
+      : undefined;
   const command = bootstrapReady && origin
-    ? installCommand(platform, origin, autoUpgradeEnabled ? { autoUpgrade: 'enable' } : undefined)
+    ? installCommand(platform, origin, verifierCommandOpts)
     : null;
-  const promptAutoUpgrade = autoUpgradeEnabled && selected.includes('verifier');
-  const promptCommand = bootstrapReady && origin
-    ? installCommand(platform, origin, promptAutoUpgrade ? { autoUpgrade: 'enable' } : undefined)
-    : null;
+  const promptAutoUpgrade = autoUpgradeEnabled && verifierSelected;
+  const promptCommand = command;
   const current = PLATFORMS.find((item) => item.id === platform) ?? PLATFORMS[0];
   const authorization = bootstrap.github_enabled
     ? '在 GitHub 输入终端显示的一次性设备码'
@@ -49,12 +52,14 @@ export function QuickStartSection({ channel, v3, canInstallVerifier }: QuickStar
     `请帮我接入 ProofMesh，身份为 ${selected.join('+')}，使用 Host 返回的成员 ID。`,
     `使用安装命令 ${promptCommand}。`,
     `由我本人${authorization}。Planner 需要管理员授权。`,
-    selected.includes('verifier')
+    verifierSelected
       ? `请先确认站点已启用独立草稿服务，检查 Docker 和 Compose v2（至少 2.17）。安装后核对 Lean 内存预算至少为 ${SITE.verifierRequirements.minMemoryGiB} GiB，并确认草稿自检通过。`
       : '',
     promptAutoUpgrade
-      ? '我已确认开启 Verifier 自动更新（受限 Watchtower 挂载 /var/run/docker.sock，仅每小时轮询更新本验证节点并配合 780s 排空）。'
-      : '',
+      ? '我已确认开启 Verifier 自动更新（默认开启，受限 Watchtower 挂载 /var/run/docker.sock，仅每小时轮询更新本验证节点并配合 780s 排空）。'
+      : verifierSelected && canAutoUpgrade
+        ? '我已选择关闭 Verifier 自动更新，使用固定不可变镜像版本。'
+        : '',
     selected.some((role) => role !== 'verifier') ? '按安装器输出配置 MCP，保留现有服务。' : '仅选 Verifier 无需 MCP。',
     '请勿读取或输出令牌。验证连接后汇报结果，暂不领取任务。',
   ].join('');
@@ -156,15 +161,18 @@ export function QuickStartSection({ channel, v3, canInstallVerifier }: QuickStar
               onChange={(event) => setAutoUpgrade(event.target.checked)}
             />
             <span className="role-option-body">
-              <span className="role-option-name">开启验证节点自动更新（可选 · Watchtower）</span>
+              <span className="role-option-name">开启验证节点自动更新（默认开启 · Watchtower）</span>
               <span className="role-option-desc">
-                默认使用固定版本手动升级。勾选后安装命令将附加{' '}
+                稳定通道安装 Verifier 默认开启自动更新，跟踪官方稳定浮动标签{' '}
+                <code className="code-inline">participant-v3</code>。勾选下方 Verifier 后将附加{' '}
                 <code className="code-inline">{platform === 'windows' ? '-AutoUpgrade' : '--auto-upgrade'}</code>
-                ，跟踪官方稳定浮动标签 <code className="code-inline">participant-v3</code>。
+                ；取消勾选则切回固定版本（附加{' '}
+                <code className="code-inline">{platform === 'windows' ? '-NoAutoUpgrade' : '--no-auto-upgrade'}</code>
+                ）。
               </span>
             </span>
           </label>
-          {autoUpgradeEnabled && (
+          {autoUpgradeEnabled ? (
             <p className="verifier-callout auto-upgrade-notice" role="note">
               开启自动更新将额外启动受限的 Watchtower 容器并挂载{' '}
               <code className="code-inline">/var/run/docker.sock</code>
@@ -173,7 +181,12 @@ export function QuickStartSection({ channel, v3, canInstallVerifier }: QuickStar
               <code className="code-inline">{platform === 'windows' ? '-AutoUpgrade' : '--auto-upgrade'}</code>{' '}
               替换为关闭参数{' '}
               <code className="code-inline">{platform === 'windows' ? '-NoAutoUpgrade' : '--no-auto-upgrade'}</code>{' '}
-              关闭并切回固定版本（二者互斥，仅省略参数会保持已开启状态）。
+              关闭并切回固定版本（二者互斥）。
+            </p>
+          ) : (
+            <p className="verifier-callout auto-upgrade-notice" role="note">
+              已选择关闭自动更新（固定不可变镜像版本）。安装 Verifier 时请勾选下方 Verifier 身份，或显式传入{' '}
+              <code className="code-inline">{platform === 'windows' ? '-NoAutoUpgrade' : '--no-auto-upgrade'}</code>。
             </p>
           )}
         </div>
@@ -182,7 +195,7 @@ export function QuickStartSection({ channel, v3, canInstallVerifier }: QuickStar
       <p className="hint" style={{ marginTop: 14 }}>
         {current.hint}安装器会先校验客户端制品的 SHA-256。校验通过后，请{authorization}。
         {bootstrap.github_enabled && '安装器会自动保存凭据，无需复制个人令牌。'}
-        {platform === 'windows' && !autoUpgradeEnabled
+        {platform === 'windows' && !(canAutoUpgrade && verifierSelected)
           ? ' 若 PowerShell 拦截管道执行，可改用 & ([scriptblock]::Create((irm <脚本地址>)))。'
           : ''}
       </p>

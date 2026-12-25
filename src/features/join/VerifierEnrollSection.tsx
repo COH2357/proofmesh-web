@@ -48,23 +48,21 @@ export function VerifierEnrollSection({ canInstall, dev = false, githubEnabled }
           </p>
         </li>
         <li className="step-item">
-          <h3 className="step-title"><span className="step-num">3</span>自动更新（可选）</h3>
+          <h3 className="step-title"><span className="step-num">3</span>自动更新（默认开启）</h3>
           {dev ? (
             <p>
               当前预发通道仅支持固定镜像版本，不支持启用 Watchtower 自动更新；更新时重新运行上方安装命令即可。
             </p>
           ) : (
             <p>
-              默认使用固定不可变镜像标签（手动重跑安装命令升级）。如需无人值守更新，可在上方一键接入中勾选
-              「开启验证节点自动更新」，或在运行安装器时传入{' '}
-              <code className="code-inline">--auto-upgrade</code>（Windows PowerShell 为{' '}
+              稳定通道默认启用自动更新（也可显式传入{' '}
+              <code className="code-inline">--auto-upgrade</code> / Windows PowerShell{' '}
               <code className="code-inline">-AutoUpgrade</code>）。启用后会额外启动受限的 Watchtower 容器并挂载{' '}
               <code className="code-inline">/var/run/docker.sock</code>，按项目作用域每小时检查{' '}
               <code className="code-inline">participant-v3</code> 稳定标签并配合 <strong>780s</strong> 优雅排空升级，不会擅自拉起已手动停止的容器。
-              随时可将启用参数 <code className="code-inline">--auto-upgrade</code> /{' '}
-              <code className="code-inline">-AutoUpgrade</code> 替换为关闭参数{' '}
+              如需使用固定不可变镜像手动升级，可在上方一键接入中关闭开关，或传入{' '}
               <code className="code-inline">--no-auto-upgrade</code> /{' '}
-              <code className="code-inline">-NoAutoUpgrade</code> 移除 Watchtower 并切回固定版本（二者互斥，仅省略参数会保持已开启状态）。
+              <code className="code-inline">-NoAutoUpgrade</code> 移除 Watchtower 并切回固定版本（二者互斥）。
             </p>
           )}
         </li>
