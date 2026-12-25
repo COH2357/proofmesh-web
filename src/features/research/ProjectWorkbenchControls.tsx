@@ -14,12 +14,12 @@ import { Link } from 'react-router-dom';
 import { errorMessage } from '@/api/client';
 import { commands } from '@/api/endpoints';
 import type { ProjectDeliveryReviewDecision, SubmitProjectDeliveryResult } from '@/api/types';
-import { CopyButton } from '@/components/CopyButton';
-import { Badge } from '@/components/ui';
+import { Badge, CopyButton } from '@/components/ui';
+import { SITE } from '@/config/site';
 import { formatClock } from '@/core/format';
 import { useQuery } from '@/core/hooks';
+import { isVerifierOnlyRoles } from '@/core/roles';
 import { useSession, type SessionValue } from '@/core/session';
-import { isVerifierOnlyRoles } from '@/features/workbench/utils';
 import {
   readKnowledgeDetail,
   readKnowledgeList,
@@ -1010,7 +1010,7 @@ export function ParityLabCliGuide({ projectId }: { projectId: string }) {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://proofmesh.dwknowledge.cloud';
+      : SITE.fallbackInstallerOrigin;
   const snippet = buildParityLabCliSnippet(origin, projectId);
   return (
     <section className="card" aria-label="725 算力机接入速查">

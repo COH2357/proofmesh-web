@@ -6,16 +6,12 @@ import type {
   TaskListItem,
   TaskNote,
   TaskNotesResponse,
-  TaskVerifications,
-  VerificationRow,
 } from '@/api/types';
 import type { BadgeTone } from '@/components/ui';
 import type { SessionValue } from '@/core/session';
 
 /** Upstream #69: visual indentation caps at level 4 so deep trees stay readable. */
 export const MAX_VISUAL_DEPTH = 4;
-
-const VERIFIER_ONLY_ROLES = new Set(['verifier', 'trusted_verifier', 'draft_verifier']);
 
 export interface FlatTreeNode {
   node: NodeRow;
@@ -25,10 +21,6 @@ export interface FlatTreeNode {
   childCount: number;
   hasChildren: boolean;
   ancestorIds: string[];
-}
-
-export function isVerifierOnlyRoles(roles: string[]): boolean {
-  return roles.length > 0 && roles.every((role) => VERIFIER_ONLY_ROLES.has(role));
 }
 
 /** Matches Host `can_manage_task`: admins, host credential (member_id null), or task owner/co-planners. */
@@ -188,7 +180,6 @@ export const NOTE_KIND_OPTIONS = [
   { value: 'blocker', label: '阻塞反馈 (blocker)', plannerOnly: false },
   { value: 'mathlib_tip', label: 'Mathlib 提示 (mathlib_tip)', plannerOnly: false },
   { value: 'question', label: '提问 (question)', plannerOnly: false },
-  { value: 'handoff', label: '交接记录 (handoff)', plannerOnly: false },
   { value: 'planner_broadcast', label: '规划广播 (planner_broadcast)', plannerOnly: true },
 ] as const;
 
@@ -205,16 +196,22 @@ export function counterexampleDispositionMeta(disposition?: string | null): { la
 
 /* ----------------------------- payload helpers ---------------------------- */
 
-export function unwrapNotes(raw: TaskNotesResponse | TaskNote[] | null | undefined): TaskNote[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  return Array.isArray(raw.notes) ? raw.notes : [];
+export interface NotesEnvelope {
+  notes: TaskNote[];
+  untrusted_data_delimiter?: string;
 }
 
-export function unwrapVerifications(raw: TaskVerifications | VerificationRow[] | null | undefined): VerificationRow[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  return Array.isArray(raw.verifications) ? raw.verifications : [];
+export function unwrapNotesEnvelope(raw: TaskNotesResponse | TaskNote[] | null | undefined): NotesEnvelope {
+  if (!raw) return { notes: [] };
+  if (Array.isArray(raw)) return { notes: raw };
+  return {
+    notes: Array.isArray(raw.notes) ? raw.notes : [],
+    untrusted_data_delimiter: raw.untrusted_data_delimiter,
+  };
+}
+
+export function unwrapNotes(raw: TaskNotesResponse | TaskNote[] | null | undefined): TaskNote[] {
+  return unwrapNotesEnvelope(raw).notes;
 }
 
 /** Strips the Host's `<delimiter>\n...\n</delimiter>` wrapper; caller still renders plain text only. */
@@ -358,12 +355,6 @@ export function extractVerifiedProof(node: NodeRow): string | null {
 
 export function hasFailureHistory(node: NodeRow): boolean {
   return (node.negative_cache?.length ?? 0) > 0 || (node.count_counterexamples?.length ?? 0) > 0;
-}
-
-export function isGoldbachGapId(taskId: string): boolean {
-  if (!taskId.startsWith('L-')) return false;
-  const rest = taskId.slice(2);
-  return rest.length > 0 && rest.split('-').every((segment) => /^[a-z0-9]+$/.test(segment));
 }
 
 export function statementFirstLine(statement: string): string {

@@ -521,7 +521,7 @@ function VerifierHealthSection({ snapshot }: { snapshot: LiveSnapshot | null }) 
         render: (row) => (
           <div>
             <bdi dir="auto">{row.display_name?.trim() || row.worker_id || '—'}</bdi>
-            {row.display_name?.trim() ? <span className="admin-cell-sub">节点 ID <bdi dir="ltr">{row.worker_id || '—'}</bdi></span> : null}
+            {row.display_name?.trim() ? <span className="cell-sub">节点 ID <bdi dir="ltr">{row.worker_id || '—'}</bdi></span> : null}
           </div>
         ),
       },

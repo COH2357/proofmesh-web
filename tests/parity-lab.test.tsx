@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 describe('Parity-Lab 1218 workbench (#162)', () => {
-  it('opens /projects/parity-lab-1218 from main navigation next to 工作台 and shows read-only notice when uninitialized', async () => {
+  it('opens /projects/parity-lab-1218 directly (header is bench-agnostic per DEC-34 A) and shows read-only notice when uninitialized', async () => {
     window.__PROOFMESH_CONFIG__ = { bootstrap: anonymousBootstrap };
     mockHost({
       '/api/site-notices': { body: { notices: [] } },
@@ -53,19 +53,15 @@ describe('Parity-Lab 1218 workbench (#162)', () => {
       },
     });
 
-    renderAt('/projects');
+    renderAt(`/projects/${PARITY_LAB_PROJECT_ID}`);
     const nav = screen.getByRole('navigation', { name: '主导航' });
-    const parityLink = within(nav).getByRole('link', { name: 'Parity-Lab 1218' });
-    expect(parityLink).toHaveAttribute('href', `/projects/${PARITY_LAB_PROJECT_ID}`);
-
-    fireEvent.click(parityLink);
+    expect(within(nav).queryByRole('link', { name: 'Parity-Lab 1218' })).not.toBeInTheDocument();
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Parity-Lab 1218' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: PARITY_LAB_TITLE })).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: '启动 Parity-Lab 1218 项目' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '启动 Parity-Lab 1218 项目' })).not.toBeInTheDocument();
-    expect(parityLink).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: '研究项目' })).not.toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: '研究项目' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('lets an authorized planner/admin launch Parity-Lab 1218 in one click and transitions into the running workbench', async () => {
