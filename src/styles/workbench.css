@@ -18,18 +18,18 @@
 
 .wb-mono {
   font-family: var(--font-mono);
-  font-size: max(0.92em, var(--fs-xs));
+  font-size: max(0.92em, var(--fs-xs, 12px));
   font-variant-numeric: tabular-nums;
 }
 
 .wb-mono-input {
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-code-input {
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   line-height: 1.6;
   tab-size: 2;
 }
@@ -44,7 +44,7 @@
 
 .wb-gate h2 {
   color: var(--text);
-  font-size: var(--fs-md);
+  font-size: var(--fs-md, 17px);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -89,7 +89,7 @@
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   cursor: pointer;
   transition:
     color var(--speed) var(--ease),
@@ -111,7 +111,7 @@
 
 .wb-pill-count {
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
   opacity: 0.85;
 }
 
@@ -163,7 +163,7 @@
   min-width: 0;
   max-width: 100%;
   color: var(--accent-text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -171,7 +171,7 @@
 .wb-task-title {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-body);
+  font-size: var(--fs-body, 15px);
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.45;
@@ -189,7 +189,7 @@
   justify-content: space-between;
   gap: 12px;
   color: var(--muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-progress-track {
@@ -213,7 +213,7 @@
   flex-wrap: wrap;
   gap: 6px 14px;
   color: var(--muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   font-variant-numeric: tabular-nums;
 }
 
@@ -238,7 +238,7 @@
   border-radius: 999px;
   background: var(--well);
   color: var(--muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -252,12 +252,27 @@
 .wb-disclosure summary {
   display: flex;
   align-items: center;
-  min-height: var(--touch-min);
+  min-height: var(--touch-min, 44px);
 }
 
 .wb-chip-button:hover {
   border-color: var(--accent-text);
   background: var(--accent-soft);
+}
+
+/* Stale-data notice: shown when a refresh fails while cached data stays visible. */
+.stale-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 4px 6px 4px 14px;
+  border: 1px solid color-mix(in srgb, var(--pit) 36%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--pit) 9%, transparent);
+  color: var(--text);
+  font-size: var(--fs-sm, 13px);
 }
 
 /* ------------------------- directory refresh (2026-12-25) ------------------ */
@@ -271,7 +286,7 @@
 
 .wb-pill {
   height: auto;
-  min-height: var(--touch-min);
+  min-height: var(--touch-min, 44px);
   padding: 5px 11px;
   border-radius: 999px;
 }
@@ -334,7 +349,7 @@
 .wb-task-title {
   flex: 1 1 260px;
   margin: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-md, 17px);
   font-weight: 650;
   line-height: 1.4;
 }
@@ -373,7 +388,7 @@
   align-items: center;
   gap: 4px 12px;
   color: var(--muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
 }
 
 .wb-task-subline .wb-task-id {
@@ -397,7 +412,7 @@
 .wb-task-open {
   flex-shrink: 0;
   color: var(--accent-text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -482,7 +497,7 @@
 .wb-disclosure {
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-disclosure summary {
@@ -564,7 +579,7 @@
   width: 24px;
   min-height: 36px;
   color: var(--subtle);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
 }
 
 .wb-tree-caret {
@@ -609,7 +624,7 @@
 
 .wb-node-id {
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -624,7 +639,7 @@
   background: var(--well);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -639,7 +654,7 @@
 .wb-tree-preview {
   margin: 0;
   color: var(--muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
   line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -650,7 +665,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-xs, 12px);
 }
 
 .wb-tree-meta {
@@ -686,7 +701,7 @@
   max-width: 100%;
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-md);
+  font-size: var(--fs-md, 17px);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -709,7 +724,7 @@
 .wb-section-bar h3 {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   font-weight: 600;
 }
 
@@ -719,7 +734,7 @@
   border-radius: var(--radius-md);
   background: var(--accent-soft);
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -732,7 +747,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--accent-soft);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-callout-warn {
@@ -742,7 +757,7 @@
 
 .wb-callout strong {
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-subcard {
@@ -776,7 +791,7 @@
   background: var(--surface-raised);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -789,13 +804,13 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--well);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-ce-line {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 /* --------------------------- notes & proposals ----------------------------- */
@@ -827,13 +842,13 @@
 
 .wb-note-author {
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
 }
 
 .wb-note-body {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   line-height: 1.65;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -903,7 +918,7 @@
 .wb-note-body code,
 .editor-preview code {
   font-family: var(--font-mono);
-  font-size: max(0.92em, var(--fs-xs));
+  font-size: max(0.92em, var(--fs-xs, 12px));
 }
 
 .wb-guidance-box :not(pre) > code,
@@ -971,7 +986,7 @@
   display: inline-block;
   max-width: 100%;
   font-family: var(--font-mono);
-  font-size: max(0.92em, var(--fs-xs));
+  font-size: max(0.92em, var(--fs-xs, 12px));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -994,7 +1009,7 @@
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   cursor: pointer;
 }
 
@@ -1019,7 +1034,7 @@
   border-radius: var(--radius-md);
   background: var(--well);
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-sm, 13px);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -1049,7 +1064,7 @@
 .wb-proposal-rationale {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-body);
+  font-size: var(--fs-body, 15px);
   line-height: 1.65;
   white-space: pre-wrap;
 }
@@ -1070,7 +1085,7 @@
 .wb-toolkit-title {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-body);
+  font-size: var(--fs-body, 15px);
   font-weight: 600;
 }
 
