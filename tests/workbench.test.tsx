@@ -595,6 +595,10 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
     expect(previews.mock.calls.length).toBeGreaterThanOrEqual(241);
     expect(screen.getByText('创建任务')).toBeVisible();
 
+    // The inspector loads the selected node separately after the tree mounts.
+    const inspector = await screen.findByLabelText('节点详检 deep-0');
+    await within(inspector).findByText('先按 n mod 6 分类讨论。');
+
     const poll = intervals.mock.calls.find(([, delay]) => delay === POLL_INTERVAL_MS)?.[0];
     if (typeof poll !== 'function') throw new Error('Missing health timer');
     const before = calls.length;
