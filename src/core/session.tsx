@@ -25,7 +25,7 @@ import { TOKEN_LIFETIME_MS, POLL_INTERVAL_MS, apiBase, injectedConfig, tokenStor
 import { commands, isAdminPath, isGithubAccountPath, isSessionProbePath, reads, type Reader } from '@/api/endpoints';
 import type { BootstrapResponse, HostHealth } from '@/api/types';
 import { withBase } from './base';
-import { useQuery } from './hooks';
+import { isAbortError, useQuery } from './hooks';
 import { isMaintenanceError } from './retry';
 import { isVerifierOnlyRoles } from './roles';
 
@@ -459,8 +459,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
         return resolved;
       } catch (error) {
-        if (!signal.aborted) healthResolvedKeyRef.current = requestKey;
-        if (!signal.aborted && epoch === healthEpochRef.current) {
+        if (!signal.aborted && !isAbortError(error)) {
+          healthResolvedKeyRef.current = requestKey;
+        }
+        if (!signal.aborted && !isAbortError(error) && epoch === healthEpochRef.current) {
           admin403InFlightRef.current = false;
         }
         throw error;
