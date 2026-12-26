@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from '../src/App';
 import { mockHost, type Route } from './helpers';
@@ -98,7 +98,7 @@ describe('public read-only project browsing (#878)', () => {
     expect(within(notice).getByRole('heading', { name: '公开只读浏览' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: '使用 GitHub 登录' })).toHaveAttribute(
       'href',
-      '/auth/github/start',
+      '/auth/github/start?next=%2Fauth%2Fgithub%2Faccount%23welcome',
     );
     expect(screen.queryByRole('button', { name: '新建项目' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.path === '/api/health')).toBe(false);
@@ -205,7 +205,7 @@ describe('public read-only project browsing (#878)', () => {
     expect(within(notice).getByRole('heading', { name: 'GitHub 已登录，尚未绑定 ProofMesh 成员身份' }))
       .toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: '完成加入团队' })).toHaveAttribute('href', '/account');
-    expect(document.querySelector('a[href="/auth/github/start"]')).toBeNull();
+    expect(document.querySelector('a[href^="/auth/github/start"]')).toBeNull();
     expect(screen.queryByRole('link', { name: '使用 GitHub 登录' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '可认领工作' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新建项目' })).not.toBeInTheDocument();
@@ -244,6 +244,7 @@ describe('public read-only project browsing (#878)', () => {
 
     renderAt('/projects');
 
+    await screen.findByText('当前没有可见的研究项目');
     const openCreate = await screen.findByRole('button', { name: '新建项目' });
     fireEvent.click(openCreate);
     let dialog = within(screen.getByRole('dialog', { name: '新建项目' }));
@@ -273,6 +274,44 @@ describe('public read-only project browsing (#878)', () => {
     expect(await screen.findByText('Public Lab')).toBeInTheDocument();
     expect(screen.getByText('公开 · public')).toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'POST' && call.path === '/api/v4/projects')).toHaveLength(2);
+  });
+
+  it('keeps a created project and existing entries when an earlier catalogue read finishes late', async () => {
+    window.__PROOFMESH_CONFIG__ = { bootstrap: boundBootstrap('lin') };
+    let created = false;
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    const { calls, fetchMock } = mockHost(projectsRoutes({
+      'GET /api/health': { body: plannerHealth },
+      'GET /api/v4/projects': () => ({
+        body: { items: created ? [privateProject, publicProject] : [publicProject], next_after: null },
+      }),
+      'POST /api/v4/projects': () => {
+        created = true;
+        return { body: privateProject };
+      },
+    }));
+    const normal = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const hold = !created && (init?.method ?? 'GET') === 'GET' && String(input).endsWith('/api/v4/projects');
+      const response = await normal(input, init);
+      if (hold) await delayed;
+      return response;
+    });
+
+    renderAt('/projects');
+    fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+    const dialog = within(screen.getByRole('dialog', { name: '新建项目' }));
+    fireEvent.change(dialog.getByLabelText('项目 ID'), { target: { value: privateProject.project_id } });
+    fireEvent.change(dialog.getByLabelText('项目名称'), { target: { value: privateProject.title } });
+    expect(screen.getByText('正在读取项目目录…')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: '创建项目' }));
+    expect(await screen.findByText('已创建项目 Hidden Lab（私有）。')).toBeVisible();
+    await act(async () => { release(); });
+
+    expect(await screen.findByRole('link', { name: 'Synthetic' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Hidden Lab' })).toHaveAttribute('href', '/projects/hidden');
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 
   it('does not offer project creation to an unbound or non-planner identity', async () => {
