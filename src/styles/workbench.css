@@ -440,6 +440,11 @@
   .wb-task-top {
     flex-direction: column;
   }
+
+  /* In a column flex container the title's 260px flex-basis would become height. */
+  .wb-task-title {
+    flex: none;
+  }
 }
 
 /* ---------------------------- task detail header --------------------------- */

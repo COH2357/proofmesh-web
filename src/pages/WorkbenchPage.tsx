@@ -374,12 +374,6 @@ export function WorkbenchPage() {
             <div className="card skeleton-card" aria-busy="true" />
           ) : (
             <>
-              {taskQuery.error ? (
-                <div className="stale-banner" role="status">
-                  <span>任务刷新失败，显示上次成功读取的数据。</span>
-                  <button type="button" className="text-button" onClick={taskQuery.refresh}>重试</button>
-                </div>
-              ) : null}
               <TaskHeroCard task={task} />
 
               <div className="wb-subtabs-wrap">

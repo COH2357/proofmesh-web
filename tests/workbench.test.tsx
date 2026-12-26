@@ -1342,6 +1342,28 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(screen.getByLabelText(/内容/)).toHaveValue('尚未发布的笔记草稿');
   });
 
+  it('shows a single stale-error retry when a cached task detail fails to refresh', async () => {
+    writeStoredToken('tok-admin');
+    let failing = false;
+    mockHost(authRoutes('admin', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': () =>
+        failing ? { status: 503, body: { error: 'host restarting' } } : { body: makeDeepTaskDetail() },
+    }));
+
+    renderWorkbench('/workbench/L-deep-tree-069');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Conjectures.Goldbach.Strong.DeepCase' }),
+    ).toBeInTheDocument();
+
+    failing = true;
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('任务刷新失败，仍显示最近成功的数据：host restarting');
+    expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(1);
+    expect(screen.queryByText('任务刷新失败，显示上次成功读取的数据。')).toBeNull();
+  });
+
   it('loads only pending proposals on demand via canonical replan_node(action: list) when the overview omits the queue', async () => {
     writeStoredToken('tok-admin');
     const task = makeDeepTaskDetail();
