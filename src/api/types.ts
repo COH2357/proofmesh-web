@@ -338,6 +338,7 @@ export interface TaskListItem {
   verified_leaves?: number;
   total_leaves?: number;
   needs_replan_nodes?: number;
+  pending_replan_proposals?: number;
   solvability?: Solvability | null;
   solvability_tags?: string[] | null;
   counts?: Record<string, number>;

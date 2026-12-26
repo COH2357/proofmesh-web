@@ -541,6 +541,32 @@ describe('WorkbenchPage · task directory & creation', () => {
     expect(await screen.findByText('L-deep-tree-069')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '创建任务' })).not.toBeInTheDocument();
   });
+
+  it('filters tasks by NEEDS_REPLAN and PENDING_PROPOSALS and displays pending proposal counts', async () => {
+    writeStoredToken('tok-admin');
+    const tasksWithBacklog = [
+      { ...SAMPLE_TASKS[0], needs_replan_nodes: 2, pending_replan_proposals: 5 },
+      { ...SAMPLE_TASKS[1], needs_replan_nodes: 0, pending_replan_proposals: 0 },
+      { ...SAMPLE_TASKS[2], needs_replan_nodes: 0, pending_replan_proposals: 3 },
+    ];
+    mockHost(authRoutes('admin', { 'GET /api/tasks': { body: tasksWithBacklog } }));
+
+    renderWorkbench('/workbench');
+    expect(await screen.findByText('L-deep-tree-069')).toBeInTheDocument();
+    expect(screen.getByText('待审提案 5')).toBeInTheDocument();
+    expect(screen.getByText('待审提案 3')).toBeInTheDocument();
+
+    const statusGroup = screen.getByRole('group', { name: '按任务状态筛选' });
+    fireEvent.click(within(statusGroup).getByRole('button', { name: /待重规划/ }));
+    expect(screen.getByText('L-deep-tree-069')).toBeInTheDocument();
+    expect(screen.queryByText('L-task-010')).not.toBeInTheDocument();
+    expect(screen.queryByText('L-task-fail')).not.toBeInTheDocument();
+
+    fireEvent.click(within(statusGroup).getByRole('button', { name: /待审提案/ }));
+    expect(screen.getByText('L-deep-tree-069')).toBeInTheDocument();
+    expect(screen.getByText('L-task-fail')).toBeInTheDocument();
+    expect(screen.queryByText('L-task-010')).not.toBeInTheDocument();
+  });
 });
 
 describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () => {
