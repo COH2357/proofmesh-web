@@ -91,7 +91,9 @@ describe('monitor page', () => {
     renderMonitor();
 
     const verifiers = await screen.findByRole('region', { name: '验证集群' });
-    expect(within(verifiers).getByText('在线 Worker').parentElement).toHaveTextContent('—');
+    const workerStat = within(verifiers).getByText('在线 Worker').parentElement!;
+    expect(workerStat).toHaveTextContent('—');
+    expect(workerStat.querySelector('.stat-unit')).toBeNull();
     expect(within(verifiers).getByText('旧接口返回空池，无法据此判断独立 Verifier 在线数。')).toBeInTheDocument();
     expect(within(verifiers).queryByText('各验证档位')).toBeNull();
   });
@@ -148,7 +150,10 @@ describe('monitor page', () => {
     mockHost(anonymousHost({ body: snapshot }));
     renderMonitor();
     const region = await screen.findByRole('region', { name: '验证集群' });
-    expect(within(region).getByText('在线 Worker').parentElement).toHaveTextContent(/0.*已登记 3/);
+    const workerStat = within(region).getByText('在线 Worker').parentElement!;
+    expect(workerStat).toHaveTextContent(/0.*已登记 3/);
+    expect(workerStat.querySelector('.stat-value')).toHaveTextContent('0个');
+    expect(workerStat.querySelector('.stat-unit')).toHaveTextContent('个');
   });
 
   it('explains the signed-in compatibility pool without inferring an online count', async () => {

@@ -107,7 +107,12 @@ export function OverviewTab({ snapshot }: { snapshot: LiveSnapshot }) {
               value={<PassRateValue value={runtime?.verify_pass_rate_pct} />}
               hint={formatRunsHint(runtime?.verify_runs_passed, runtime?.verify_runs_total)}
             />
-            <Stat label="在线 Worker" value={poolStats.online} unit="个" hint={poolStats.registration} />
+            <Stat
+              label="在线 Worker"
+              value={poolStats.online}
+              unit={poolStats.empty ? undefined : '个'}
+              hint={poolStats.registration}
+            />
             <Stat label="槽位占用" value={poolStats.slots} />
             <Stat
               label="排队任务"
