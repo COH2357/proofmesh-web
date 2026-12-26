@@ -19,6 +19,7 @@ import {
 import {
   checkLabel,
   counterexampleDispositionMeta,
+  currentFailureRecords,
   difficultyLabel,
   downloadLeanFile,
   formatLeaseRemaining,
@@ -119,10 +120,12 @@ export function NodeInspector({
     );
   }
 
-  const { depth, overflowDepth } = item;
+  const { depth, overflowDepth, hasFailures } = item;
   const current = detail.error ? null : detail.data;
   const node = current ? { ...item.node, pause_reason: current.pause_reason, pause_category: current.pause_category } : item.node;
   const status = nodeStatusMeta(node.status);
+  const cache = currentFailureRecords(node, node.negative_cache);
+  const counterexamples = currentFailureRecords(node, node.count_counterexamples);
   const verified = node.status === 'VERIFIED' && current?.status === 'VERIFIED' ? current : null;
   const fragment = verified?.verified_body ? [
     verified.imports.map((name) => `import ${name}`).join('\n'),
@@ -261,6 +264,9 @@ export function NodeInspector({
               .join(' · ') || '—'}
           </dd>
 
+          <dt>本版本失败记录</dt>
+          <dd>{hasFailures === null ? '未提供' : hasFailures ? '有失败记录' : '无失败记录'}</dd>
+
           {node.depends_on?.length ? (
             <>
               <dt>前置依赖</dt>
@@ -388,7 +394,7 @@ export function NodeInspector({
         ) : null}
 
         {/* Failure history & count counterexamples (explicitly non-authoritative) */}
-        {(node.negative_cache?.length || node.count_counterexamples?.length) ? (
+        {hasFailures && (cache?.length || counterexamples?.length) ? (
           <section className="wb-section" aria-label="失败历史与计数反例">
             <div className="wb-section-bar">
               <h4>失败历史与反例记录</h4>
@@ -396,9 +402,9 @@ export function NodeInspector({
             </div>
             <p className="hint">以下记录来自过往尝试缓存与计数反例报告，仅作非权威参考，仍以 Lean 核验为准。</p>
 
-            {node.negative_cache?.length ? (
+            {cache?.length ? (
               <div className="stack" data-gap="sm">
-                {node.negative_cache.map((entry, idx) => {
+                {cache.map((entry, idx) => {
                   const attempts = typeof entry.attempts === 'number' ? ` · ${entry.attempts} 次` : '';
                   return (
                     <div key={`${entry.failure_class}-${entry.strategy_fingerprint}-${idx}`} className="wb-subcard">
@@ -415,9 +421,9 @@ export function NodeInspector({
               </div>
             ) : null}
 
-            {node.count_counterexamples?.length ? (
+            {counterexamples?.length ? (
               <div className="stack" data-gap="sm">
-                {node.count_counterexamples.map((ce) => {
+                {counterexamples.map((ce) => {
                   const disp = counterexampleDispositionMeta(ce.disposition);
                   return (
                     <div key={ce.failure_id} className="wb-subcard">

@@ -15,6 +15,7 @@ export const MAX_VISUAL_DEPTH = 4;
 
 export interface FlatTreeNode {
   node: NodeRow;
+  hasFailures: boolean | null;
   depth: number;
   visualDepth: number;
   overflowDepth: number;
@@ -66,6 +67,7 @@ export function buildFlatTree(nodes: NodeRow[]): FlatTreeNode[] {
     const children = (childrenMap.get(node.node_id) ?? []).filter((child) => !visited.has(child.node_id));
     flat.push({
       node,
+      hasFailures: hasFailureHistory(node),
       depth,
       visualDepth: Math.min(depth, MAX_VISUAL_DEPTH),
       overflowDepth: Math.max(0, depth - MAX_VISUAL_DEPTH),
@@ -358,8 +360,19 @@ export function downloadLeanFile(filename: string, source: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function hasFailureHistory(node: NodeRow): boolean {
-  return (node.negative_cache?.length ?? 0) > 0 || (node.count_counterexamples?.length ?? 0) > 0;
+/** Legacy arrays may omit the version on records already scoped to the node. */
+export function currentFailureRecords<T extends { version?: number }>(node: NodeRow, records?: T[]) {
+  return Array.isArray(records)
+    ? records.filter((entry) => entry && (entry.version === undefined || entry.version === node.version))
+    : undefined;
+}
+
+export function hasFailureHistory(node: NodeRow): boolean | null {
+  if (typeof node.has_failure_history === 'boolean') return node.has_failure_history;
+  const cache = currentFailureRecords(node, node.negative_cache);
+  const counterexamples = currentFailureRecords(node, node.count_counterexamples);
+  if (!cache && !counterexamples) return null;
+  return Boolean(cache?.length || counterexamples?.length);
 }
 
 export function statementFirstLine(statement: string): string {
