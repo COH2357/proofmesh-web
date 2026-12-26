@@ -17,7 +17,39 @@ export interface ProposalsPolicyTabProps {
   query: QueryResult<ProposalRow[]>;
   canManage: boolean;
   onJumpNode: (nodeId: string) => void;
-  onMutated: (applyPolicy?: (current: TaskDetail) => TaskDetail) => void;
+  onPolicySaveStarted: (taskId: string) => PolicySaveToken;
+  onMutated: (applyPolicy?: (current: TaskDetail) => TaskDetail, saveToken?: PolicySaveToken) => void;
+}
+
+export interface PolicySaveToken {
+  taskId: string;
+  sequence: number;
+}
+
+interface PolicyDraftSnapshot {
+  priority: string;
+  dispatchEnabled: boolean;
+  ownerPlanner: string;
+  coPlannersRaw: string;
+  tagsRaw: string;
+  explorationEnabled: boolean;
+  maxActive: string;
+  draftLimit: string;
+  cataloguePaused: boolean;
+}
+
+function policyDraftFromTask(task: TaskDetail): PolicyDraftSnapshot {
+  return {
+    priority: String(task.priority ?? 10),
+    dispatchEnabled: Boolean(task.dispatch_enabled),
+    ownerPlanner: task.owner_planner ?? '',
+    coPlannersRaw: (task.co_planners ?? []).join(', '),
+    tagsRaw: (task.tags ?? []).join(', '),
+    explorationEnabled: Boolean(task.exploration?.enabled),
+    maxActive: String(task.exploration?.max_active ?? 0),
+    draftLimit: task.exploration?.draft_limit != null ? String(task.exploration.draft_limit) : '',
+    cataloguePaused: Boolean(task.catalogue_paused),
+  };
 }
 
 function applySavedPolicy(task: TaskDetail, body: TaskPolicyBody, saved: Partial<TaskPolicyResult>): TaskDetail {
@@ -59,7 +91,15 @@ function extractReviewDiagnostic(caught: unknown): string {
   return '';
 }
 
-export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNode, onMutated }: ProposalsPolicyTabProps) {
+export function ProposalsPolicyTab({
+  task,
+  proposals,
+  query,
+  canManage,
+  onJumpNode,
+  onPolicySaveStarted,
+  onMutated,
+}: ProposalsPolicyTabProps) {
   const session = useSession();
   const { client, health, isAdmin, bootstrap } = session;
   const canEditMembership = canManageTask(task, session, { changeMembers: true });
@@ -153,6 +193,8 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
   const [cataloguePaused, setCataloguePaused] = useState(Boolean(task.catalogue_paused));
   const [policyBusy, setPolicyBusy] = useState(false);
   const [policyError, setPolicyError] = useState('');
+  const lastTaskPolicyRef = useRef<PolicyDraftSnapshot | null>(null);
+  const submittedDraftRef = useRef<PolicyDraftSnapshot | null>(null);
 
   const policySignature = JSON.stringify({
     id: task.task_id,
@@ -166,15 +208,36 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
   });
 
   useEffect(() => {
-    setPriority(String(task.priority ?? 10));
-    setDispatchEnabled(Boolean(task.dispatch_enabled));
-    setOwnerPlanner(task.owner_planner ?? '');
-    setCoPlannersRaw((task.co_planners ?? []).join(', '));
-    setTagsRaw((task.tags ?? []).join(', '));
-    setExplorationEnabled(Boolean(task.exploration?.enabled));
-    setMaxActive(String(task.exploration?.max_active ?? 0));
-    setDraftLimit(task.exploration?.draft_limit != null ? String(task.exploration.draft_limit) : '');
-    setCataloguePaused(Boolean(task.catalogue_paused));
+    const nextTaskDraft = policyDraftFromTask(task);
+    const previousTaskDraft = lastTaskPolicyRef.current;
+    const submittedDraft = submittedDraftRef.current;
+    const currentDraft: PolicyDraftSnapshot = {
+      priority,
+      dispatchEnabled,
+      ownerPlanner,
+      coPlannersRaw,
+      tagsRaw,
+      explorationEnabled,
+      maxActive,
+      draftLimit,
+      cataloguePaused,
+    };
+    const preserveDraft = (field: keyof PolicyDraftSnapshot) => {
+      const reference = submittedDraft ?? previousTaskDraft;
+      return reference !== null && currentDraft[field] !== reference[field];
+    };
+
+    if (!preserveDraft('priority')) setPriority(nextTaskDraft.priority);
+    if (!preserveDraft('dispatchEnabled')) setDispatchEnabled(nextTaskDraft.dispatchEnabled);
+    if (!preserveDraft('ownerPlanner')) setOwnerPlanner(nextTaskDraft.ownerPlanner);
+    if (!preserveDraft('coPlannersRaw')) setCoPlannersRaw(nextTaskDraft.coPlannersRaw);
+    if (!preserveDraft('tagsRaw')) setTagsRaw(nextTaskDraft.tagsRaw);
+    if (!preserveDraft('explorationEnabled')) setExplorationEnabled(nextTaskDraft.explorationEnabled);
+    if (!preserveDraft('maxActive')) setMaxActive(nextTaskDraft.maxActive);
+    if (!preserveDraft('draftLimit')) setDraftLimit(nextTaskDraft.draftLimit);
+    if (!preserveDraft('cataloguePaused')) setCataloguePaused(nextTaskDraft.cataloguePaused);
+    lastTaskPolicyRef.current = nextTaskDraft;
+    submittedDraftRef.current = null;
     setPolicyError('');
     // Sync form only when policy values actually change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -252,12 +315,25 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
       toast.show('任务策略没有变化');
       return;
     }
+    const saveToken = onPolicySaveStarted(task.task_id);
+    submittedDraftRef.current = {
+      priority,
+      dispatchEnabled,
+      ownerPlanner,
+      coPlannersRaw,
+      tagsRaw,
+      explorationEnabled,
+      maxActive,
+      draftLimit,
+      cataloguePaused,
+    };
     setPolicyBusy(true);
     try {
       const saved = await commands.updatePolicy(client, task.task_id, body);
-      onMutated((current) => applySavedPolicy(current, body, saved ?? {}));
+      onMutated((current) => applySavedPolicy(current, body, saved ?? {}), saveToken);
       toast.show('任务策略已更新', { tone: 'success' });
     } catch (caught) {
+      submittedDraftRef.current = null;
       setPolicyError(errorMessage(caught));
     } finally {
       setPolicyBusy(false);

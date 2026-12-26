@@ -4,7 +4,7 @@
  * v2 avocado minimalist aesthetic with shared UI primitives.
  */
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { hasVerifierPool } from '@/api/config';
@@ -19,6 +19,7 @@ import { formatClock, formatInteger } from '@/core/format';
 import { useQuery } from '@/core/hooks';
 import { useSessionAccess } from '@/core/session';
 import { CreateTaskModal } from '@/features/workbench/CreateTaskModal';
+import type { PolicySaveToken } from '@/features/workbench/ProposalsPolicyTab';
 import { TaskDirectory } from '@/features/workbench/TaskDirectory';
 import {
   canManageTask,
@@ -140,6 +141,20 @@ export function WorkbenchPage() {
 
   const tasks = tasksQuery.data ?? [];
   const task = taskQuery.data?.task_id === taskId ? taskQuery.data : null;
+  const policySaveSequenceRef = useRef(0);
+  const latestPolicySaveRef = useRef<PolicySaveToken | null>(null);
+
+  useEffect(() => {
+    policySaveSequenceRef.current = 0;
+    latestPolicySaveRef.current = null;
+  }, [taskId]);
+
+  const onPolicySaveStarted = useCallback((savingTaskId: string): PolicySaveToken => {
+    const saveToken = { taskId: savingTaskId, sequence: policySaveSequenceRef.current + 1 };
+    policySaveSequenceRef.current = saveToken.sequence;
+    latestPolicySaveRef.current = saveToken;
+    return saveToken;
+  }, []);
 
   // Keep the last loaded counts when switching tabs, but only fetch the visible list.
   const listKey = canLoadWorkbench && task ? `${task.task_id}:${session.authEpoch}` : null;
@@ -431,8 +446,18 @@ export function WorkbenchPage() {
                         query={proposalsQuery}
                         canManage={canManage}
                         onJumpNode={jumpToNode}
-                        onMutated={(applyPolicy) => {
+                        onPolicySaveStarted={onPolicySaveStarted}
+                        onMutated={(applyPolicy, saveToken) => {
                           if (!applyPolicy) return refreshAll();
+                          const latestSave = latestPolicySaveRef.current;
+                          if (
+                            !saveToken
+                            || saveToken.taskId !== taskId
+                            || latestSave?.taskId !== saveToken.taskId
+                            || saveToken.sequence < latestSave.sequence
+                          ) {
+                            return;
+                          }
                           // Retire the pre-save read before its continuation can overwrite the committed policy.
                           flushSync(() => {
                             taskQuery.mutate((current) => applyPolicy(current ?? task));

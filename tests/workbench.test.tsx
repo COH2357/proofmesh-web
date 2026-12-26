@@ -1505,6 +1505,106 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({ priority: 25 });
   });
 
+  it('keeps a dispatch edit made while a priority save is in flight', async () => {
+    writeStoredToken('tok-planner');
+    const task = makeDeepTaskDetail();
+    let overviewReads = 0;
+    mockHost(authRoutes('planner', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': () => {
+        overviewReads += 1;
+        return overviewReads === 1
+          ? { body: task }
+          : { status: 503, body: { error: 'offline' } };
+      },
+    }));
+    const updatePolicy = vi.spyOn(commands, 'updatePolicy');
+    let finishSave!: (result: TaskDetail) => void;
+    updatePolicy.mockImplementationOnce(() => new Promise((resolve) => {
+      finishSave = resolve;
+    }));
+
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const dispatch = await screen.findByRole('switch', { name: /允许派发此任务/ });
+    const priority = screen.getByLabelText(/优先级/);
+    const save = screen.getByRole('button', { name: '保存任务策略' });
+    fireEvent.change(priority, { target: { value: '25' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(updatePolicy).toHaveBeenCalledWith(
+      expect.anything(),
+      'L-deep-tree-069',
+      { priority: 25 },
+    ));
+
+    fireEvent.click(dispatch);
+    await act(async () => {
+      finishSave({ ...task, priority: 25 });
+    });
+    expect(await screen.findByText(/任务刷新失败/)).toBeVisible();
+    expect(dispatch).not.toBeChecked();
+
+    fireEvent.click(save);
+    await waitFor(() => expect(updatePolicy).toHaveBeenCalledTimes(2));
+    expect(updatePolicy.mock.calls[1][2]).toEqual({ dispatch_enabled: false });
+  });
+
+  it('ignores a delayed policy response from an older save', async () => {
+    writeStoredToken('tok-planner');
+    let task = makeDeepTaskDetail();
+    let summaryReads = 0;
+    let failSummary = false;
+    mockHost(authRoutes('planner', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': () => {
+        summaryReads += 1;
+        return failSummary ? { status: 503, body: { error: 'offline' } } : { body: task };
+      },
+      'GET /api/tasks/L-deep-tree-069?include_proofs=1': () => ({
+        body: { ...task, merged_source: 'example : True := trivial' },
+      }),
+    }));
+    const updatePolicy = vi.spyOn(commands, 'updatePolicy');
+    let finishFirst!: (result: TaskDetail) => void;
+    let finishSecond!: (result: TaskDetail) => void;
+    updatePolicy
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishFirst = resolve;
+      }))
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishSecond = resolve;
+      }));
+
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const dispatch = await screen.findByRole('switch', { name: /允许派发此任务/ });
+    fireEvent.click(dispatch);
+    fireEvent.click(screen.getByRole('button', { name: '保存任务策略' }));
+    await waitFor(() => expect(updatePolicy).toHaveBeenCalledTimes(1));
+
+    task = { ...task, dispatch_enabled: false };
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    await waitFor(() => expect(dispatch).not.toBeChecked());
+
+    fireEvent.click(screen.getByRole('tab', { name: /合并证明/ }));
+    expect(await screen.findByText('合并证明源码')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /提案与策略/ }));
+    const reopenedDispatch = await screen.findByRole('switch', { name: /允许派发此任务/ });
+    fireEvent.click(reopenedDispatch);
+    task = { ...task, dispatch_enabled: true };
+    fireEvent.click(screen.getByRole('button', { name: '保存任务策略' }));
+    await waitFor(() => expect(updatePolicy).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      finishSecond({ ...task, dispatch_enabled: true });
+    });
+    await waitFor(() => expect(summaryReads).toBeGreaterThanOrEqual(3));
+    expect(reopenedDispatch).toBeChecked();
+
+    failSummary = true;
+    await act(async () => {
+      finishFirst({ ...task, dispatch_enabled: false });
+    });
+    await waitFor(() => expect(reopenedDispatch).toBeChecked());
+    expect(summaryReads).toBe(3);
+  });
+
   it('preserves a newer dispatch pause when the owner saves only priority from a stale form', async () => {
     writeStoredToken('tok-planner');
     let task = makeDeepTaskDetail();
