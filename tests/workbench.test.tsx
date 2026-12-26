@@ -1505,6 +1505,39 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({ priority: 25 });
   });
 
+  it('keeps the edit-start tags CAS baseline across a task refresh and advances it after save', async () => {
+    writeStoredToken('tok-planner');
+    let task = { ...makeDeepTaskDetail(), tags: ['a'] };
+    const { calls } = mockHost(authRoutes('planner', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': () => ({ body: task }),
+      'GET /api/tasks/L-deep-tree-069?include_proofs=1': () => ({ body: task }),
+      'POST /api/tasks/L-deep-tree-069/policy': (init) => {
+        const body = JSON.parse(String(init?.body)) as { tags?: string[] };
+        if (body.tags !== undefined) task = { ...task, tags: body.tags };
+        return { body: task };
+      },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const tags = await screen.findByLabelText(/任务标签/);
+    expect(tags).toHaveValue('a');
+
+    fireEvent.change(tags, { target: { value: 'a, b' } });
+    task = { ...task, tags: ['a', 'c'] };
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    await waitFor(() => expect(tags).toHaveValue('a, b'));
+
+    const save = screen.getByRole('button', { name: '保存任务策略' });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByText('任务策略已更新')).toBeVisible());
+    const policyWrites = () => calls.filter(({ path }) => path.endsWith('/policy')).map(({ body }) => body);
+    expect(policyWrites()[0]).toEqual({ tags: ['a', 'b'], expected_tags: ['a'] });
+
+    fireEvent.change(tags, { target: { value: 'a, b, d' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(policyWrites()).toHaveLength(2));
+    expect(policyWrites()[1]).toEqual({ tags: ['a', 'b', 'd'], expected_tags: ['a', 'b'] });
+  });
+
   it('keeps a dispatch edit made while a priority save is in flight', async () => {
     writeStoredToken('tok-planner');
     const task = makeDeepTaskDetail();

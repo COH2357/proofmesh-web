@@ -52,6 +52,14 @@ function policyDraftFromTask(task: TaskDetail): PolicyDraftSnapshot {
   };
 }
 
+function tagsMatch(left: string[], right: string[]): boolean {
+  return JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
+}
+
+function tagsDraftChanged(tagsRaw: string, baseline: string[]): boolean {
+  return tagsRaw !== baseline.join(', ') && !tagsMatch(parseListInput(tagsRaw), baseline);
+}
+
 function applySavedPolicy(task: TaskDetail, body: TaskPolicyBody, saved: Partial<TaskPolicyResult>): TaskDetail {
   // Commit only submitted fields, using the acknowledged input when the Host omits a value.
   const next = { ...task };
@@ -195,6 +203,8 @@ export function ProposalsPolicyTab({
   const [policyError, setPolicyError] = useState('');
   const lastTaskPolicyRef = useRef<PolicyDraftSnapshot | null>(null);
   const submittedDraftRef = useRef<PolicyDraftSnapshot | null>(null);
+  const tagsBaselineRef = useRef<string[]>([...(task.tags ?? [])]);
+  const tagsBaselineTaskIdRef = useRef(task.task_id);
 
   const policySignature = JSON.stringify({
     id: task.task_id,
@@ -211,6 +221,11 @@ export function ProposalsPolicyTab({
     const nextTaskDraft = policyDraftFromTask(task);
     const previousTaskDraft = lastTaskPolicyRef.current;
     const submittedDraft = submittedDraftRef.current;
+    const taskChanged = tagsBaselineTaskIdRef.current !== task.task_id;
+    if (taskChanged) {
+      tagsBaselineRef.current = [...(task.tags ?? [])];
+      tagsBaselineTaskIdRef.current = task.task_id;
+    }
     const currentDraft: PolicyDraftSnapshot = {
       priority,
       dispatchEnabled,
@@ -226,12 +241,16 @@ export function ProposalsPolicyTab({
       const reference = submittedDraft ?? previousTaskDraft;
       return reference !== null && currentDraft[field] !== reference[field];
     };
+    const preserveTagsDraft = !taskChanged && tagsDraftChanged(tagsRaw, tagsBaselineRef.current);
 
     if (!preserveDraft('priority')) setPriority(nextTaskDraft.priority);
     if (!preserveDraft('dispatchEnabled')) setDispatchEnabled(nextTaskDraft.dispatchEnabled);
     if (!preserveDraft('ownerPlanner')) setOwnerPlanner(nextTaskDraft.ownerPlanner);
     if (!preserveDraft('coPlannersRaw')) setCoPlannersRaw(nextTaskDraft.coPlannersRaw);
-    if (!preserveDraft('tagsRaw')) setTagsRaw(nextTaskDraft.tagsRaw);
+    if (!preserveTagsDraft) {
+      setTagsRaw(nextTaskDraft.tagsRaw);
+      tagsBaselineRef.current = [...(task.tags ?? [])];
+    }
     if (!preserveDraft('explorationEnabled')) setExplorationEnabled(nextTaskDraft.explorationEnabled);
     if (!preserveDraft('maxActive')) setMaxActive(nextTaskDraft.maxActive);
     if (!preserveDraft('draftLimit')) setDraftLimit(nextTaskDraft.draftLimit);
@@ -260,11 +279,9 @@ export function ProposalsPolicyTab({
       return;
     }
     const nextTags = parseListInput(tagsRaw);
-    const prevTags = task.tags ?? [];
+    const expectedTagsBaseline = tagsBaselineRef.current;
     // A single Host tag can contain a comma, so untouched input may not round-trip through the parser.
-    const tagsChanged =
-      tagsRaw !== prevTags.join(', ') &&
-      JSON.stringify([...nextTags].sort()) !== JSON.stringify([...prevTags].sort());
+    const tagsChanged = tagsDraftChanged(tagsRaw, expectedTagsBaseline);
 
     // Unchanged fields could overwrite newer values. Either planner key also triggers a membership check.
     const body: TaskPolicyBody = {};
@@ -305,7 +322,7 @@ export function ProposalsPolicyTab({
     }
     if (tagsChanged) {
       body.tags = nextTags;
-      body.expected_tags = prevTags;
+      body.expected_tags = [...expectedTagsBaseline];
     }
     if (canEditCataloguePause && cataloguePaused !== Boolean(task.catalogue_paused)) {
       body.catalogue_paused = cataloguePaused;
@@ -330,6 +347,9 @@ export function ProposalsPolicyTab({
     setPolicyBusy(true);
     try {
       const saved = await commands.updatePolicy(client, task.task_id, body);
+      if (body.tags !== undefined) {
+        tagsBaselineRef.current = [...(saved?.tags ?? body.tags)];
+      }
       onMutated((current) => applySavedPolicy(current, body, saved ?? {}), saveToken);
       toast.show('任务策略已更新', { tone: 'success' });
     } catch (caught) {
