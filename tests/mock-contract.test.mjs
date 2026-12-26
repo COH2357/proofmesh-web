@@ -1057,6 +1057,36 @@ describe('v2 · workbench writes', () => {
     assert.equal(toolPayload(plannerBroadcast).note.authority, 'authoritative');
   });
 
+  it('rejects stale release and pause confirmations after a reclaim on the same node', async (t) => {
+    const local = client(await startMockServer({}, (stop) => t.after(stop)));
+    const task = 'L-deep-tree-069';
+    const id = 'deep-8-alt';
+    const path = `/api/tasks/${task}/nodes/${id}/release`;
+    const read = async () => (await local.get(`/api/tasks/${task}`)).body.nodes.find((item) => item.node_id === id);
+    const first = await read();
+    assert.equal(first.lease_epoch, 1);
+    const body = { reason: 'workbench_force_release', expected_lease_epoch: first.lease_epoch };
+    assert.equal((await local.post(path, { reason: body.reason })).status, 409);
+    assert.equal((await local.post(path, { ...body, expected_lease_epoch: null })).status, 400);
+    assert.equal((await local.post(path, body)).status, 200);
+    assert.equal((await read()).lease_epoch, null);
+    assert.equal((await local.post(path, body)).status, 409);
+    const reclaim = await local.post('/mcp', rpc('claim_node', { task_id: task, node_id: id }), 'dev-prover');
+    assert.equal(toolPayload(reclaim).lease_epoch, 2);
+    const second = await read();
+    assert.equal(second.version, first.version);
+    assert.equal((await local.post(path, body)).status, 409);
+    const pause = (expected_lease_epoch) => local.post('/mcp', rpc('update_node', {
+      action: 'dispatch', node_ids: [id], paused: true, reason: 'pause', force_release: true, expected_lease_epoch,
+    }));
+    const stale = await pause(1);
+    assert.equal(stale.body.result.isError, true);
+    assert.equal(stale.body.result.content[0].text, 'stale_lease');
+    assert.deepEqual(await read(), second);
+    assert.equal(toolPayload(await pause(2)).force_released, true);
+    assert.equal((await read()).dispatch_paused, true);
+  });
+
   it('persists node guidance, routing, release, MCP replan (reopen/decompose), MCP dispatch and counterexample reviews', async () => {
     const task = 'L-deep-tree-069';
     const node = async (id) => (await api.get(`/api/tasks/${task}`)).body.nodes.find((item) => item.node_id === id);
@@ -1128,6 +1158,19 @@ describe('v2 · workbench writes', () => {
     assert.equal((await node('deep-2-side')).count_counterexamples[0].disposition, 'DISMISSED');
     assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'confirm', review_note: 'again' })).status, 400);
     assert.equal((await api.post(`/api/tasks/${task}/nodes/deep-2-side/review-count-counterexample`, { failure_id: 692, decision: 'maybe', review_note: 'x' })).status, 400);
+  });
+
+  it('allows co-planners to update policy only when membership keys are absent', async () => {
+    const policy = '/api/tasks/L-deep-tree-069/policy';
+    // lin is a co-planner. Even the current membership values trigger the Host's membership check.
+    assert.equal((await api.post(policy, { priority: 25, owner_planner: 'ada' }, 'dev-planner')).status, 403);
+    assert.equal((await api.post(policy, { priority: 25, co_planners: ['lin'] }, 'dev-planner')).status, 403);
+    assert.equal((await api.post(policy, { priority: 40 }, 'dev-planner')).body.priority, 40);
+    assert.equal((await api.post(policy, { dispatch_enabled: false }, 'dev-planner')).status, 200);
+    const updated = await api.post(policy, { priority: 25 }, 'dev-admin');
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.priority, 25);
+    assert.equal(updated.body.dispatch_enabled, false);
   });
 
   it('approves proposals into new children and validates policy updates', async () => {

@@ -432,6 +432,8 @@ export interface NodeRow {
   leaf_check?: string | null;
   /** Agent holding the lease (null unless LEASED). */
   claimed_by?: string | null;
+  /** Absent on older Hosts, null outside an active lease. */
+  lease_epoch?: number | null;
   contributor?: string | null;
   lease_expires_at?: UnixSeconds | null;
   model_id?: string | null;
@@ -567,7 +569,7 @@ export type NodeAction = 'guidance' | 'release' | 'routing' | 'review-count-coun
 /** Bodies of `POST /api/tasks/{id}/nodes/{nid}/{action}`. */
 export interface NodeActionBodies {
   guidance: { guidance: string; expected: Pick<NodeDetail, 'version' | 'planner_guidance'> };
-  release: { reason?: string };
+  release: { reason?: string; expected_lease_epoch: number };
   /** `''`/null clears a field. */
   routing: { difficulty?: 'hard' | 'normal' | 'chore' | ''; min_tier?: ModelTier | '' | null; preferred_tier?: ModelTier | '' | null };
   'review-count-counterexample': { failure_id: number; decision: 'confirm' | 'dismiss'; review_note?: string };
@@ -636,6 +638,7 @@ export interface SetNodeDispatchArgs {
   reason?: string;
   category?: DispatchPauseCategory;
   force_release?: boolean;
+  expected_lease_epoch?: number;
 }
 
 export interface SetNodeDispatchResult {

@@ -13,6 +13,15 @@ import type { SessionAccess } from '@/core/session';
 /** Upstream #69: visual indentation caps at level 4 so deep trees stay readable. */
 export const MAX_VISUAL_DEPTH = 4;
 
+/** Never substitute node.version or a holder name for a lease generation. */
+export function releaseEpoch(node: NodeRow | null): number | null {
+  const epoch = node?.lease_epoch;
+  return node?.status === 'LEASED' && node.claimed_by && typeof epoch === 'number'
+    && Number.isInteger(epoch) && epoch > 0 && epoch <= 2147483647 ? epoch : null;
+}
+
+export const MISSING_LEASE_EPOCH = '缺少有效租约代次，无法强制释放。请刷新工作台，或联系管理员升级 Host。';
+
 export interface FlatTreeNode {
   node: NodeRow;
   hasFailures: boolean | null;
@@ -23,17 +32,19 @@ export interface FlatTreeNode {
   hasChildren: boolean;
 }
 
-/** Matches Host `can_manage_task`: admins, host credential (member_id null), or task owner/co-planners. */
+/** Matches Host `check_can_manage_task`. A co-planner may manage policy but not membership. */
 export function canManageTask(
   task: Pick<TaskDetail, 'owner_planner' | 'co_planners'> | null | undefined,
   session: Pick<SessionAccess, 'isAdmin' | 'isPlanner' | 'memberId' | 'hostCredential'>,
+  { changeMembers = false }: { changeMembers?: boolean } = {},
 ): boolean {
   if (!task || !session.isPlanner) return false;
   if (session.isAdmin) return true;
   if (session.hostCredential) return true;
   if (!task.owner_planner) return true;
   if (!session.memberId) return false;
-  return task.owner_planner === session.memberId || (task.co_planners ?? []).includes(session.memberId);
+  if (task.owner_planner === session.memberId) return true;
+  return !changeMembers && (task.co_planners ?? []).includes(session.memberId);
 }
 
 /** Flattens a proof tree into DFS pre-order rows with capped visual depth (#69). */
