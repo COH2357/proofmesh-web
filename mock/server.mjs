@@ -3362,9 +3362,9 @@ const MCP_TOOLS = [
   { name: 'submit_proof', description: 'Verify a draft or submit a formal proof for a leased node.', planner: false },
   { name: 'claim_node', description: 'Claim an OPEN leaf node to obtain an active lease.', planner: false },
   { name: 'task_notes', description: 'List or post collaborative notes on a task.', planner: false },
-  { name: 'get_task_overview', description: 'Read a task overview with its node tree.', planner: false },
-  { name: 'list_open_nodes', description: 'List dispatchable OPEN nodes of a task.', planner: false },
-  { name: 'get_model_tiers', description: 'Read the model tier catalog.', planner: false },
+  { name: 'inspect_task', description: 'Read a task overview or merged proof by view.', planner: true },
+  { name: 'list_work', description: 'List dispatchable nodes with view="open_nodes".', planner: false },
+  { name: 'search_knowledge', description: 'Search verified lemmas with scope="lemmas".', planner: false },
   { name: 'update_node', description: 'Update node dispatch state (pause/resume, optional force-release).', planner: true },
   { name: 'replan_node', description: 'List replan proposals or execute reopen/decompose replanning.', planner: true },
 ];
@@ -3527,14 +3527,34 @@ function callTool(ctx, me, tool, args) {
       runtime.recent_notes.unshift(note);
       return toolResult({ ok: true, note_id: note.note_id, note });
     }
-    case 'get_task_overview':
-      return toolResult(taskOverview(toolTask(args), me));
-    case 'list_open_nodes': {
+    case 'inspect_task': {
+      const task = toolTask(args);
+      if (args.view === 'overview') return toolResult(taskOverview(task, me));
+      if (args.view !== 'merged') fail(400, 'inspect_task view must be overview or merged');
+      return toolResult({
+        task_id: task.task_id,
+        status: task.status,
+        merged_source: task.status === 'MERGED' ? mergedSource(task) : null,
+        merge_error: null,
+      });
+    }
+    case 'list_work': {
+      if (args.view !== 'open_nodes') fail(400, 'list_work view must be open_nodes');
       const task = toolTask(args);
       return toolResult({ task_id: task.task_id, nodes: nodesFor(task).filter((node) => node.status === 'OPEN' && !node.dispatch_paused).map(nodeView) });
     }
-    case 'get_model_tiers':
-      return toolResult({ tiers: MODEL_TIERS.tiers, labels: MODEL_TIERS.labels });
+    case 'search_knowledge': {
+      if (args.scope !== 'lemmas') fail(400, 'search_knowledge scope must be lemmas');
+      const query = reqString(args, 'query', { max: 256 }).trim();
+      const needle = query.toLowerCase();
+      const limit = optInt(args, 'limit', { min: 1, max: 20 }) ?? 10;
+      const tasks = args.task_id == null ? STATE.tasks : [toolTask(args)];
+      const matches = tasks.flatMap((task) => nodesFor(task)
+        .filter((node) => node.status === 'VERIFIED' && node.statement.toLowerCase().includes(needle))
+        .map((node) => ({ task_id: task.task_id, node_id: node.node_id, statement: node.statement })));
+      const results = matches.slice(0, limit);
+      return toolResult({ query, total_matches: matches.length, returned: results.length, results });
+    }
     case 'update_node': {
       if (args.action !== 'dispatch') fail(400, 'update_node action must be dispatch');
       const nodeIds = Array.isArray(args.node_ids) ? args.node_ids : typeof args.node_id === 'string' ? [args.node_id] : null;
