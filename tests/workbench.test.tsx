@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POLL_INTERVAL_MS } from '../src/api/config';
 import type { NodeRow, TaskDetail, TaskListItem } from '../src/api/types';
 import { ConfirmProvider, ToastProvider } from '../src/components/ui';
 import { SessionProvider, useSession, writeStoredToken } from '../src/core/session';
+import * as treeUtils from '../src/features/workbench/utils';
 import { WorkbenchPage } from '../src/pages/WorkbenchPage';
 import { mockHost, type Route as MockRoute } from './helpers';
 
@@ -542,6 +544,96 @@ describe('WorkbenchPage · task directory & creation', () => {
 });
 
 describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () => {
+  it('does not rebuild any of 241 mounted previews on a health poll and still applies changed permissions', async () => {
+    const task = makeDeepTaskDetail();
+    task.nodes = Array.from({ length: 241 }, (_, i) => ({
+      node_id: `deep-${i}`,
+      parent_node_id: i ? `deep-${Math.floor((i - 1) / 2)}` : null,
+      status: i < 120 ? 'DECOMPOSED' : 'OPEN',
+      version: 1,
+      statement: `lemma example_${i} : True := trivial`,
+      depends_on: [],
+    }));
+    const health = { role: 'planner', roles: ['planner'], member_id: 'lin', planner_can_create_tasks: true };
+    const intervals = vi.spyOn(window, 'setInterval');
+    const progress = vi.spyOn(treeUtils, 'taskProgress');
+    const previews = vi.spyOn(treeUtils, 'statementFirstLine');
+    writeStoredToken('tok-planner');
+    const { calls } = mockHost(authRoutes('planner', {
+      ...overviewRoutes(task),
+      'GET /api/health': { body: health },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069');
+    const tree = await screen.findByRole('list');
+    expect(tree.children).toHaveLength(241);
+    expect(previews.mock.calls.length).toBeGreaterThanOrEqual(241);
+    expect(screen.getByText('创建任务')).toBeVisible();
+
+    const poll = intervals.mock.calls.find(([, delay]) => delay === POLL_INTERVAL_MS)?.[0];
+    if (typeof poll !== 'function') throw new Error('Missing health timer');
+    const before = calls.length;
+    progress.mockClear();
+    previews.mockClear();
+    await act(async () => { poll(); });
+    expect(calls.slice(before).map(({ path }) => path)).toEqual(['/api/health']);
+    expect(progress).toHaveBeenCalledTimes(0);
+    expect(previews).toHaveBeenCalledTimes(0);
+
+    health.planner_can_create_tasks = false;
+    await act(async () => { poll(); });
+    expect(screen.queryByText('创建任务')).toBeNull();
+    expect(previews).toHaveBeenCalledTimes(0);
+
+    fireEvent.click(tree.querySelectorAll('.wb-tree-select')[1]);
+    await screen.findByLabelText('节点详检 deep-1');
+    expect(previews.mock.calls.map(([line]) => line)).toEqual([task.nodes[0].statement, task.nodes[1].statement]);
+
+    health.role = 'verifier';
+    health.roles = ['verifier'];
+    await act(async () => { poll(); });
+    expect(screen.getByText('当前身份无权访问证明工作台')).toBeVisible();
+    expect(tree).not.toBeInTheDocument();
+  });
+
+  it('retains nested folds and sibling order while search still reaches a folded node', async () => {
+    writeStoredToken('tok-prover');
+    mockHost(authRoutes('prover'));
+    renderWorkbench('/workbench/L-deep-tree-069?node=deep-8');
+    const tree = await screen.findByRole('list');
+    const ids = () => Array.from(tree.querySelectorAll('.wb-node-id'), (node) => node.textContent);
+    const toggle = (label: string) => fireEvent.click(within(tree).getByRole('button', { name: label }));
+    expect(tree.querySelector('[aria-current]')).toHaveTextContent('deep-8');
+    toggle('折叠 deep-1 的子节点');
+    expect(ids()).toEqual(['deep-0', 'deep-1', 'deep-1-side']);
+    toggle('折叠 deep-0 的子节点');
+    expect(ids()).toEqual(['deep-0']);
+
+    const search = screen.getByLabelText('搜索证明节点');
+    fireEvent.change(search, { target: { value: 'window_case_8_alt' } });
+    expect(ids()).toEqual(['deep-8-alt']);
+    fireEvent.change(search, { target: { value: '' } });
+    toggle('展开 deep-0 的子节点');
+    expect(ids()).toEqual(['deep-0', 'deep-1', 'deep-1-side']);
+    toggle('展开 deep-1 的子节点');
+    expect(tree.querySelector('[aria-current]')).toHaveTextContent('deep-8');
+  });
+
+  it('flattens a 6,357-level chain without recursion and keeps disconnected cycles finite', () => {
+    const nodes = Array.from({ length: 6357 }, (_, i) => ({
+      node_id: String(i), parent_node_id: i ? String(i - 1) : null,
+      status: 'OPEN', statement: 'True', depends_on: [],
+    }));
+    const rows = treeUtils.buildFlatTree([
+      ...nodes,
+      { ...nodes[0], node_id: 'a', parent_node_id: 'b' },
+      { ...nodes[0], node_id: 'b', parent_node_id: 'a' },
+    ]);
+    expect(rows).toHaveLength(nodes.length + 2);
+    expect(rows[nodes.length - 1]).toMatchObject({ depth: 6356, visualDepth: 4, hasChildren: false });
+    expect(rows.slice(-2).map(({ node, depth, childCount }) => [node.node_id, depth, childCount]))
+      .toEqual([['a', 0, 1], ['b', 1, 0]]);
+  });
+
   it('shows a neutral label for a finished task without open leaves', async () => {
     const task = makeDeepTaskDetail();
     task.status = 'MERGED';
@@ -962,9 +1054,12 @@ describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () =
       body: { reason: 'workbench_force_release', expected_lease_epoch: 7 },
     }));
     /* 7. Clear guidance and resume already-paused node deep-4-side */
+    await screen.findByText('已释放 deep-8-alt 的租约');
     fireEvent.click(screen.getByText('deep-0', { selector: '.wb-node-id' }));
-    const rootInspector = screen.getByLabelText('节点详检 deep-0');
-    fireEvent.click(await within(rootInspector).findByRole('button', { name: '编辑/清除指引' }));
+    const rootInspector = () => within(screen.getByLabelText('节点详检 deep-0'));
+    const editGuidance = () => rootInspector().getByRole('button', { name: '编辑/清除指引' });
+    await waitFor(() => expect(editGuidance()).toBeEnabled());
+    fireEvent.click(editGuidance());
     dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '清除指引' }));
     await waitFor(() =>

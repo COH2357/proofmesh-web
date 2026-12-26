@@ -8,7 +8,7 @@ import type { CountCounterexample, NodeRow, Solvability } from '@/api/types';
 import { MarkdownBody } from '@/components/MarkdownPreview';
 import { Badge, CopyButton, LeanCode, useConfirm, useToast } from '@/components/ui';
 import { formatClock, formatSolvabilityTag } from '@/core/format';
-import { useSession } from '@/core/session';
+import { useSessionAccess } from '@/core/session';
 import {
   CounterexampleModal,
   DispatchModal,
@@ -65,7 +65,7 @@ export function NodeInspector({
   onOpenDraft,
   onMutated,
 }: NodeInspectorProps) {
-  const { client, authEpoch } = useSession();
+  const { client, authEpoch } = useSessionAccess();
   const selected = item?.node;
   const detail = useQuery({
     key: selected ? JSON.stringify([authEpoch, taskId, taskUpdatedAt, selected.node_id, selected.version, selected.status]) : null,
