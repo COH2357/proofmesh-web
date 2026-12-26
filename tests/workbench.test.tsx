@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POLL_INTERVAL_MS } from '../src/api/config';
+import { commands, reads } from '../src/api/endpoints';
 import type { NodeRow, TaskDetail, TaskListItem } from '../src/api/types';
 import { ConfirmProvider, ToastProvider } from '../src/components/ui';
 import { SessionProvider, useSession, writeStoredToken } from '../src/core/session';
@@ -1528,6 +1529,83 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({ priority: 25 });
     expect(task).toMatchObject({ priority: 25, dispatch_enabled: false });
     await waitFor(() => expect(dispatch).not.toBeChecked());
+  });
+
+  it.each(['failed', 'stalled'])('keeps a later dispatch pause after a %s policy refresh', async (refresh) => {
+    writeStoredToken('tok-planner');
+    let task = { ...makeDeepTaskDetail(), dispatch_enabled: false };
+    const { calls } = mockHost(authRoutes('planner', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': () => ({ body: task }),
+      'POST /api/tasks/L-deep-tree-069/policy': (init) => {
+        task = { ...task, ...JSON.parse(String(init?.body)) };
+        return { body: refresh === 'failed' ? task : {} };
+      },
+    }));
+    const writes = () => calls.filter(({ path }) => path.endsWith('/policy')).map(({ body }) => body);
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const dispatch = await screen.findByRole('switch', { name: /允许派发此任务/ });
+    const save = screen.getByRole('button', { name: '保存任务策略' });
+    expect(dispatch).not.toBeChecked();
+    const overview = vi.spyOn(reads, 'taskSummary');
+    if (refresh === 'failed') overview.mockRejectedValueOnce(new Error('offline'));
+    else overview.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(dispatch);
+    fireEvent.click(save);
+    expect(await screen.findByText('任务策略已更新')).toBeVisible();
+    if (refresh === 'failed') expect(await screen.findByText(/任务刷新失败/)).toBeVisible();
+    else expect(screen.getByRole('button', { name: '刷新中…' })).toBeDisabled();
+    expect(writes()).toEqual([{ dispatch_enabled: true }]);
+    expect(dispatch).toBeChecked();
+
+    // Another planner pauses dispatch while this editor still shows the successful save.
+    task = { ...task, dispatch_enabled: false };
+    fireEvent.change(screen.getByLabelText(/优先级/), { target: { value: '25' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]).toEqual({ priority: 25 });
+    expect(task).toMatchObject({ priority: 25, dispatch_enabled: false });
+
+    // The recovered overview becomes the baseline for an intentional re-enable.
+    await waitFor(() => expect(dispatch).not.toBeChecked());
+    fireEvent.click(dispatch);
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(writes()[2]).toEqual({ dispatch_enabled: true });
+  });
+
+  it('ignores a pre-save overview that settles alongside the policy acknowledgment', async () => {
+    writeStoredToken('tok-planner');
+    const task = makeDeepTaskDetail();
+    const { calls } = mockHost(authRoutes('planner', {
+      ...overviewRoutes(task),
+      'POST /api/tasks/L-deep-tree-069/policy': { body: {} },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=proposals');
+    const dispatch = await screen.findByRole('switch', { name: /允许派发此任务/ });
+    const save = screen.getByRole('button', { name: '保存任务策略' });
+    let finishRead!: (detail: TaskDetail) => void;
+    const overview = vi.spyOn(reads, 'taskSummary')
+      .mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }))
+      .mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    await waitFor(() => expect(overview).toHaveBeenCalledOnce());
+
+    let finishSave!: (detail: TaskDetail) => void;
+    vi.spyOn(commands, 'updatePolicy')
+      .mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve; }));
+    fireEvent.click(dispatch);
+    fireEvent.click(save);
+    await act(async () => {
+      finishSave({ ...task, dispatch_enabled: false });
+      finishRead({ ...task, priority: 40 });
+    });
+    expect(await screen.findByText(/任务刷新失败/)).toBeVisible();
+    expect(dispatch).not.toBeChecked();
+    expect(screen.getByLabelText(/优先级/)).toHaveValue(task.priority);
+    fireEvent.click(dispatch);
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(calls.find(({ path }) => path.endsWith('/policy'))?.body).toEqual({ dispatch_enabled: true });
   });
 
   it('skips unchanged policy but sends explicit dispatch, membership and tag clears', async () => {

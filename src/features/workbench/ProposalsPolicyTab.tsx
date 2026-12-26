@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '@/api/client';
 import { hasGoldbachAdmin } from '@/api/config';
 import { commands } from '@/api/endpoints';
-import type { ProposalRow, TaskDetail, TaskPolicyBody } from '@/api/types';
+import type { ProposalRow, TaskDetail, TaskPolicyBody, TaskPolicyResult } from '@/api/types';
 import { Badge, LeanCode, Modal, useToast } from '@/components/ui';
 import { isGoldbachGapId } from '@/config/domains';
 import type { QueryResult } from '@/core/hooks';
@@ -17,7 +17,30 @@ export interface ProposalsPolicyTabProps {
   query: QueryResult<ProposalRow[]>;
   canManage: boolean;
   onJumpNode: (nodeId: string) => void;
-  onMutated: () => void;
+  onMutated: (applyPolicy?: (current: TaskDetail) => TaskDetail) => void;
+}
+
+function applySavedPolicy(task: TaskDetail, body: TaskPolicyBody, saved: Partial<TaskPolicyResult>): TaskDetail {
+  // Commit only submitted fields, using the acknowledged input when the Host omits a value.
+  const next = { ...task };
+  if (body.priority !== undefined) next.priority = saved.priority ?? body.priority;
+  if (body.dispatch_enabled !== undefined) {
+    next.dispatch_enabled = Boolean(saved.dispatch_enabled ?? body.dispatch_enabled);
+  }
+  if (body.owner_planner !== undefined) {
+    next.owner_planner = saved.owner_planner === undefined ? body.owner_planner : saved.owner_planner;
+  }
+  if (body.co_planners !== undefined) next.co_planners = saved.co_planners ?? body.co_planners;
+  if (body.tags !== undefined) next.tags = saved.tags ?? body.tags;
+  if (body.catalogue_paused !== undefined) next.catalogue_paused = saved.catalogue_paused ?? body.catalogue_paused;
+  const { exploration_enabled: enabled, exploration_active_limit: maxActive, exploration_draft_limit: draftLimit } = body;
+  if (enabled !== undefined || maxActive !== undefined || draftLimit !== undefined) {
+    next.exploration = { ...task.exploration };
+    if (enabled !== undefined) next.exploration.enabled = enabled;
+    if (maxActive !== undefined) next.exploration.max_active = maxActive;
+    if (draftLimit !== undefined) next.exploration.draft_limit = draftLimit;
+  }
+  return next;
 }
 
 function extractReviewDiagnostic(caught: unknown): string {
@@ -231,9 +254,9 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
     }
     setPolicyBusy(true);
     try {
-      await commands.updatePolicy(client, task.task_id, body);
+      const saved = await commands.updatePolicy(client, task.task_id, body);
+      onMutated((current) => applySavedPolicy(current, body, saved ?? {}));
       toast.show('任务策略已更新', { tone: 'success' });
-      onMutated();
     } catch (caught) {
       setPolicyError(errorMessage(caught));
     } finally {

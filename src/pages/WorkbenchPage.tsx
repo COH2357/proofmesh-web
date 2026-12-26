@@ -5,6 +5,7 @@
  */
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { hasVerifierPool } from '@/api/config';
 import { ApiError, errorMessage } from '@/api/client';
@@ -430,7 +431,14 @@ export function WorkbenchPage() {
                         query={proposalsQuery}
                         canManage={canManage}
                         onJumpNode={jumpToNode}
-                        onMutated={refreshAll}
+                        onMutated={(applyPolicy) => {
+                          if (!applyPolicy) return refreshAll();
+                          // Retire the pre-save read before its continuation can overwrite the committed policy.
+                          flushSync(() => {
+                            taskQuery.mutate((current) => applyPolicy(current ?? task));
+                            refreshAll();
+                          });
+                        }}
                       />
                     )}
                     {activeTab === 'verifications' && <VerificationsCreditsTab task={task} onJumpNode={jumpToNode} />}
