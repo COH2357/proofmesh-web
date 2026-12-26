@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, errorMessage } from '@/api/client';
 import { hasGoldbachAdmin } from '@/api/config';
 import { commands } from '@/api/endpoints';
-import type { ProposalRow, TaskDetail, TaskPolicyBody } from '@/api/types';
+import type { ProposalRow, TaskDetail, TaskPolicyBody, TaskPolicyResult } from '@/api/types';
 import { Badge, LeanCode, Modal, useToast } from '@/components/ui';
 import { isGoldbachGapId } from '@/config/domains';
 import type { QueryResult } from '@/core/hooks';
@@ -17,7 +17,70 @@ export interface ProposalsPolicyTabProps {
   query: QueryResult<ProposalRow[]>;
   canManage: boolean;
   onJumpNode: (nodeId: string) => void;
-  onMutated: () => void;
+  onPolicySaveStarted: (taskId: string) => PolicySaveToken;
+  onMutated: (applyPolicy?: (current: TaskDetail) => TaskDetail, saveToken?: PolicySaveToken) => void;
+}
+
+export interface PolicySaveToken {
+  taskId: string;
+  sequence: number;
+}
+
+interface PolicyDraftSnapshot {
+  priority: string;
+  dispatchEnabled: boolean;
+  ownerPlanner: string;
+  coPlannersRaw: string;
+  tagsRaw: string;
+  explorationEnabled: boolean;
+  maxActive: string;
+  draftLimit: string;
+  cataloguePaused: boolean;
+}
+
+function policyDraftFromTask(task: TaskDetail): PolicyDraftSnapshot {
+  return {
+    priority: String(task.priority ?? 10),
+    dispatchEnabled: Boolean(task.dispatch_enabled),
+    ownerPlanner: task.owner_planner ?? '',
+    coPlannersRaw: (task.co_planners ?? []).join(', '),
+    tagsRaw: (task.tags ?? []).join(', '),
+    explorationEnabled: Boolean(task.exploration?.enabled),
+    maxActive: String(task.exploration?.max_active ?? 0),
+    draftLimit: task.exploration?.draft_limit != null ? String(task.exploration.draft_limit) : '',
+    cataloguePaused: Boolean(task.catalogue_paused),
+  };
+}
+
+function tagsMatch(left: string[], right: string[]): boolean {
+  return JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
+}
+
+function tagsDraftChanged(tagsRaw: string, baseline: string[]): boolean {
+  return tagsRaw !== baseline.join(', ') && !tagsMatch(parseListInput(tagsRaw), baseline);
+}
+
+function applySavedPolicy(task: TaskDetail, body: TaskPolicyBody, saved: Partial<TaskPolicyResult>): TaskDetail {
+  // Commit only submitted fields, using the acknowledged input when the Host omits a value.
+  const next = { ...task };
+  if (body.priority !== undefined) next.priority = saved.priority ?? body.priority;
+  if (body.dispatch_enabled !== undefined) {
+    next.dispatch_enabled = Boolean(saved.dispatch_enabled ?? body.dispatch_enabled);
+  }
+  if (body.owner_planner !== undefined) {
+    next.owner_planner = saved.owner_planner === undefined ? body.owner_planner : saved.owner_planner;
+  }
+  if (body.co_planners !== undefined) next.co_planners = saved.co_planners ?? body.co_planners;
+  if (body.tags !== undefined) next.tags = saved.tags ?? body.tags;
+  if (body.catalogue_paused !== undefined) next.catalogue_paused = saved.catalogue_paused ?? body.catalogue_paused;
+  const { exploration_enabled: enabled, exploration_active_limit: maxActive, exploration_draft_limit: draftLimit } = body;
+  if (enabled !== undefined || maxActive !== undefined || draftLimit !== undefined) {
+    next.exploration = { ...task.exploration };
+    if (enabled !== undefined) next.exploration.enabled = enabled;
+    if (maxActive !== undefined) next.exploration.max_active = maxActive;
+    if (draftLimit !== undefined) next.exploration.draft_limit = draftLimit;
+  }
+  return next;
 }
 
 function extractReviewDiagnostic(caught: unknown): string {
@@ -36,7 +99,15 @@ function extractReviewDiagnostic(caught: unknown): string {
   return '';
 }
 
-export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNode, onMutated }: ProposalsPolicyTabProps) {
+export function ProposalsPolicyTab({
+  task,
+  proposals,
+  query,
+  canManage,
+  onJumpNode,
+  onPolicySaveStarted,
+  onMutated,
+}: ProposalsPolicyTabProps) {
   const session = useSession();
   const { client, health, isAdmin, bootstrap } = session;
   const canEditMembership = canManageTask(task, session, { changeMembers: true });
@@ -130,6 +201,10 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
   const [cataloguePaused, setCataloguePaused] = useState(Boolean(task.catalogue_paused));
   const [policyBusy, setPolicyBusy] = useState(false);
   const [policyError, setPolicyError] = useState('');
+  const lastTaskPolicyRef = useRef<PolicyDraftSnapshot | null>(null);
+  const submittedDraftRef = useRef<PolicyDraftSnapshot | null>(null);
+  const tagsBaselineRef = useRef<string[]>([...(task.tags ?? [])]);
+  const tagsBaselineTaskIdRef = useRef(task.task_id);
 
   const policySignature = JSON.stringify({
     id: task.task_id,
@@ -143,15 +218,45 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
   });
 
   useEffect(() => {
-    setPriority(String(task.priority ?? 10));
-    setDispatchEnabled(Boolean(task.dispatch_enabled));
-    setOwnerPlanner(task.owner_planner ?? '');
-    setCoPlannersRaw((task.co_planners ?? []).join(', '));
-    setTagsRaw((task.tags ?? []).join(', '));
-    setExplorationEnabled(Boolean(task.exploration?.enabled));
-    setMaxActive(String(task.exploration?.max_active ?? 0));
-    setDraftLimit(task.exploration?.draft_limit != null ? String(task.exploration.draft_limit) : '');
-    setCataloguePaused(Boolean(task.catalogue_paused));
+    const nextTaskDraft = policyDraftFromTask(task);
+    const previousTaskDraft = lastTaskPolicyRef.current;
+    const submittedDraft = submittedDraftRef.current;
+    const taskChanged = tagsBaselineTaskIdRef.current !== task.task_id;
+    if (taskChanged) {
+      tagsBaselineRef.current = [...(task.tags ?? [])];
+      tagsBaselineTaskIdRef.current = task.task_id;
+    }
+    const currentDraft: PolicyDraftSnapshot = {
+      priority,
+      dispatchEnabled,
+      ownerPlanner,
+      coPlannersRaw,
+      tagsRaw,
+      explorationEnabled,
+      maxActive,
+      draftLimit,
+      cataloguePaused,
+    };
+    const preserveDraft = (field: keyof PolicyDraftSnapshot) => {
+      const reference = submittedDraft ?? previousTaskDraft;
+      return reference !== null && currentDraft[field] !== reference[field];
+    };
+    const preserveTagsDraft = !taskChanged && tagsDraftChanged(tagsRaw, tagsBaselineRef.current);
+
+    if (!preserveDraft('priority')) setPriority(nextTaskDraft.priority);
+    if (!preserveDraft('dispatchEnabled')) setDispatchEnabled(nextTaskDraft.dispatchEnabled);
+    if (!preserveDraft('ownerPlanner')) setOwnerPlanner(nextTaskDraft.ownerPlanner);
+    if (!preserveDraft('coPlannersRaw')) setCoPlannersRaw(nextTaskDraft.coPlannersRaw);
+    if (!preserveTagsDraft) {
+      setTagsRaw(nextTaskDraft.tagsRaw);
+      tagsBaselineRef.current = [...(task.tags ?? [])];
+    }
+    if (!preserveDraft('explorationEnabled')) setExplorationEnabled(nextTaskDraft.explorationEnabled);
+    if (!preserveDraft('maxActive')) setMaxActive(nextTaskDraft.maxActive);
+    if (!preserveDraft('draftLimit')) setDraftLimit(nextTaskDraft.draftLimit);
+    if (!preserveDraft('cataloguePaused')) setCataloguePaused(nextTaskDraft.cataloguePaused);
+    lastTaskPolicyRef.current = nextTaskDraft;
+    submittedDraftRef.current = null;
     setPolicyError('');
     // Sync form only when policy values actually change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,11 +279,9 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
       return;
     }
     const nextTags = parseListInput(tagsRaw);
-    const prevTags = task.tags ?? [];
+    const expectedTagsBaseline = tagsBaselineRef.current;
     // A single Host tag can contain a comma, so untouched input may not round-trip through the parser.
-    const tagsChanged =
-      tagsRaw !== prevTags.join(', ') &&
-      JSON.stringify([...nextTags].sort()) !== JSON.stringify([...prevTags].sort());
+    const tagsChanged = tagsDraftChanged(tagsRaw, expectedTagsBaseline);
 
     // Unchanged fields could overwrite newer values. Either planner key also triggers a membership check.
     const body: TaskPolicyBody = {};
@@ -219,7 +322,7 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
     }
     if (tagsChanged) {
       body.tags = nextTags;
-      body.expected_tags = prevTags;
+      body.expected_tags = [...expectedTagsBaseline];
     }
     if (canEditCataloguePause && cataloguePaused !== Boolean(task.catalogue_paused)) {
       body.catalogue_paused = cataloguePaused;
@@ -229,12 +332,28 @@ export function ProposalsPolicyTab({ task, proposals, query, canManage, onJumpNo
       toast.show('任务策略没有变化');
       return;
     }
+    const saveToken = onPolicySaveStarted(task.task_id);
+    submittedDraftRef.current = {
+      priority,
+      dispatchEnabled,
+      ownerPlanner,
+      coPlannersRaw,
+      tagsRaw,
+      explorationEnabled,
+      maxActive,
+      draftLimit,
+      cataloguePaused,
+    };
     setPolicyBusy(true);
     try {
-      await commands.updatePolicy(client, task.task_id, body);
+      const saved = await commands.updatePolicy(client, task.task_id, body);
+      if (body.tags !== undefined) {
+        tagsBaselineRef.current = [...(saved?.tags ?? body.tags)];
+      }
+      onMutated((current) => applySavedPolicy(current, body, saved ?? {}), saveToken);
       toast.show('任务策略已更新', { tone: 'success' });
-      onMutated();
     } catch (caught) {
+      submittedDraftRef.current = null;
       setPolicyError(errorMessage(caught));
     } finally {
       setPolicyBusy(false);
