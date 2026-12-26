@@ -1401,6 +1401,123 @@ describe('WorkbenchPage · sub-tabs (merged, notes, proposals/policy, exploratio
     expect(requests[1].arguments).toEqual({ job_id: 'job_example' });
   });
 
+  async function submitPendingDraft(task = makeDeepTaskDetail(), lookupEpoch = 5, legacySummary = false) {
+    writeStoredToken('tok-prover');
+    const job = { job_id: 'job_original', node_id: 'deep-8-alt', node_version: 1, lease_epoch: 5 };
+    const leased = task.nodes!.find((item) => item.node_id === job.node_id)!;
+    Object.assign(leased, { lease_epoch: legacySummary ? undefined : job.lease_epoch });
+    mockHost(authRoutes('prover', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': { body: task },
+      'POST /mcp': (init) => {
+        const { params } = JSON.parse(String(init?.body));
+        const pending = params.name === 'submit_proof';
+        const job_id = params.arguments.job_id ?? job.job_id;
+        const lease_epoch = !pending && job_id === job.job_id ? lookupEpoch : job.lease_epoch;
+        const structuredContent = { ...job, job_id, lease_epoch, pending, result: pending ? null : { ok: true } };
+        return { body: { result: { structuredContent } } };
+      },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=draft&node=deep-8-alt');
+    const editor = await screen.findByLabelText(/草稿 Lean 代码/);
+    fireEvent.change(editor, { target: { value: 'by trivial' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交草稿验证' }));
+    expect(await screen.findByText('等待验证结果 · job_original')).toBeVisible();
+    return { job, editor };
+  }
+
+  it('keeps a pending job on its submitted node when the proof tree selects another draft', async () => {
+    const { job } = await submitPendingDraft();
+    fireEvent.click(screen.getByRole('tab', { name: /证明树/ }));
+    fireEvent.click(await screen.findByText('deep-8', { selector: '.wb-node-id' }));
+    fireEvent.click(screen.getByRole('tab', { name: /草稿验证/ }));
+    expect(screen.getByLabelText(/目标节点/)).toHaveValue('deep-8');
+    expect(screen.getByLabelText(/草稿 Lean 代码/)).toHaveValue('');
+    expect(screen.getByLabelText(/草稿 Lean 代码/)).toBeEnabled();
+    expect(screen.queryByText(/等待验证结果/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: job.job_id }));
+    const history = await screen.findByRole('region', { name: '历史作业结果' });
+    expect(history).toHaveTextContent('deep-8-alt');
+    expect(await within(history).findByText('编译通过')).toBeVisible();
+    expect(screen.queryByRole('region', { name: '草稿验证结果' })).toBeNull();
+    expect(screen.queryByText('草稿验证 · 编译通过')).toBeNull();
+    fireEvent.change(screen.getByLabelText(/目标节点/), { target: { value: 'deep-8-alt' } });
+    expect(screen.getByLabelText(/草稿 Lean 代码/)).toHaveValue('by trivial');
+    expect(screen.getByRole('region', { name: '草稿验证结果' })).toHaveTextContent('编译通过');
+  });
+
+  it('routes a late submission response back to its original draft without interrupting the new editor', async () => {
+    writeStoredToken('tok-prover');
+    const task = makeDeepTaskDetail();
+    Object.assign(task.nodes!.find((item) => item.node_id === 'deep-8')!, { status: 'LEASED', claimed_by: 'bob' });
+    const { fetchMock } = mockHost(authRoutes('prover', {
+      'GET /api/tasks/L-deep-tree-069?include_proofs=0': { body: task },
+      'POST /mcp': { body: { result: { structuredContent: { ok: false } } } },
+    }));
+    renderWorkbench('/workbench/L-deep-tree-069?tab=draft&node=deep-8-alt');
+    fireEvent.change(await screen.findByLabelText(/草稿 Lean 代码/), { target: { value: 'by trivial' } });
+    let resolve!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((done) => { resolve = done; }));
+    fireEvent.click(screen.getByRole('button', { name: '提交草稿验证' }));
+    fireEvent.click(screen.getByRole('tab', { name: /证明树/ }));
+    fireEvent.click(await screen.findByText('deep-8', { selector: '.wb-node-id' }));
+    fireEvent.click(screen.getByRole('tab', { name: /草稿验证/ }));
+    const editor = screen.getByLabelText(/草稿 Lean 代码/);
+    expect(editor).toBeEnabled();
+    fireEvent.change(editor, { target: { value: 'by rfl' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交草稿验证' }));
+    expect(await screen.findByText('编译未通过')).toBeVisible();
+    await act(async () => resolve(Response.json({ result: { structuredContent: { ok: true } } })));
+    expect(editor).toHaveValue('by rfl');
+    expect(screen.getByRole('region', { name: '草稿验证结果' })).toHaveTextContent('编译未通过');
+    expect(screen.queryByText('草稿验证 · 编译通过')).toBeNull();
+    fireEvent.change(screen.getByLabelText(/目标节点/), { target: { value: 'deep-8-alt' } });
+    expect(screen.getByRole('region', { name: '草稿验证结果' })).toHaveTextContent('编译通过');
+  });
+
+  it('keeps a manually queried job separate after editing and restoring the same draft text', async () => {
+    const { job } = await submitPendingDraft();
+    fireEvent.click(await screen.findByRole('button', { name: /继续编辑/ }));
+    const imports = screen.getByLabelText(/额外导入/);
+    fireEvent.change(imports, { target: { value: 'Mathlib' } });
+    fireEvent.change(imports, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/查询已有作业 ID/), { target: { value: job.job_id } });
+    fireEvent.click(screen.getByRole('button', { name: '查询作业' }));
+    const history = await screen.findByRole('region', { name: '历史作业结果' });
+    expect(await within(history).findByText('编译通过')).toBeVisible();
+    expect(history).toHaveTextContent('草稿修订 1');
+    expect(screen.queryByRole('region', { name: '草稿验证结果' })).toBeNull();
+    expect(screen.queryByText('草稿验证 · 编译通过')).toBeNull();
+  });
+
+  it.each([{ version: 2 }, { lease_epoch: 6 }, { lease_expires_at: 4_102_444_800 }])('isolates an outstanding job after a task refresh changes %j', async (change) => {
+    const task = makeDeepTaskDetail();
+    const node = task.nodes!.find((item) => item.node_id === 'deep-8-alt')!;
+    const { job, editor } = await submitPendingDraft(task, 5, 'lease_expires_at' in change);
+    Object.assign(node, change);
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    await waitFor(() => expect(editor).toBeEnabled());
+    expect(editor).toHaveValue('by trivial');
+    fireEvent.click(screen.getByRole('button', { name: job.job_id }));
+    const history = await screen.findByRole('region', { name: '历史作业结果' });
+    expect(await within(history).findByText('编译通过')).toBeVisible();
+    expect(history).toHaveTextContent('版本 1 · 租约轮次 5');
+    expect(screen.queryByRole('region', { name: '草稿验证结果' })).toBeNull();
+  });
+
+  it('keeps unknown job IDs and inconsistent host metadata out of the current verdict', async () => {
+    await submitPendingDraft(makeDeepTaskDetail(), 6);
+    fireEvent.change(screen.getByLabelText(/查询已有作业 ID/), { target: { value: 'job_unknown' } });
+    fireEvent.click(screen.getByRole('button', { name: '查询作业' }));
+    const history = await screen.findByRole('region', { name: '历史作业结果' });
+    expect(await within(history).findByText('编译通过')).toBeVisible();
+    expect(history).toHaveTextContent('job_unknown');
+    expect(screen.getByText('等待验证结果 · job_original')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '查询验证结果' }));
+    expect(await screen.findByRole('region', { name: '历史作业结果' })).toHaveTextContent('租约轮次 6');
+    expect(screen.queryByRole('region', { name: '草稿验证结果' })).toBeNull();
+    expect(screen.queryByText('草稿验证 · 编译通过')).toBeNull();
+  });
+
   it('submits draft Lean code via canonical MCP submit_proof(mode: draft) and renders diagnostics', async () => {
     writeStoredToken('tok-prover');
     const { calls } = mockHost(
