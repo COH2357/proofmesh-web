@@ -145,12 +145,12 @@ function RouteNavigationEffect() {
   }, []);
 
   useEffect(() => {
+    // Only the scroll event records the position: reading `window.scrollY` in the
+    // cleanup would capture the next (possibly shorter) page's clamped offset and
+    // overwrite the position saved for this history entry.
     const save = () => positions.current.set(location.key, window.scrollY);
     window.addEventListener('scroll', save, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', save);
-      positions.current.set(location.key, window.scrollY);
-    };
+    return () => window.removeEventListener('scroll', save);
   }, [location.key]);
 
   useEffect(() => {
@@ -158,8 +158,40 @@ function RouteNavigationEffect() {
     pathRef.current = location.pathname;
     if (navigationType === 'POP') {
       const saved = positions.current.get(location.key) ?? 0;
-      window.requestAnimationFrame(() => window.scrollTo(0, saved));
-      return;
+      if (saved <= 0) {
+        window.requestAnimationFrame(() => window.scrollTo(0, 0));
+        return;
+      }
+      // Lazy routes may still be mounting (skeleton shorter than `saved`), so keep
+      // re-applying the saved offset until the restored content is tall enough,
+      // and stop as soon as the visitor starts scrolling themselves.
+      let cancelled = false;
+      let frame = 0;
+      const attempt = () => {
+        if (cancelled) return;
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (maxScroll >= saved) {
+          window.scrollTo(0, saved);
+          if (Math.abs(window.scrollY - saved) <= 1) return;
+        }
+        frame = window.requestAnimationFrame(attempt);
+      };
+      frame = window.requestAnimationFrame(attempt);
+      const cancel = () => {
+        cancelled = true;
+      };
+      const timeout = window.setTimeout(cancel, 3000);
+      window.addEventListener('wheel', cancel, { passive: true, once: true });
+      window.addEventListener('touchstart', cancel, { passive: true, once: true });
+      window.addEventListener('keydown', cancel, { once: true });
+      return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(frame);
+        window.clearTimeout(timeout);
+        window.removeEventListener('wheel', cancel);
+        window.removeEventListener('touchstart', cancel);
+        window.removeEventListener('keydown', cancel);
+      };
     }
     window.scrollTo(0, 0);
     document.getElementById('content')?.focus({ preventScroll: true });

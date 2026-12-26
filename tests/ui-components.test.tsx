@@ -559,6 +559,41 @@ describe('Toast', () => {
     expect(screen.getByText('错误五')).toBeInTheDocument();
   });
 
+  it('stays paused until both hover and focus have left', () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <Trigger message="悬停与焦点" tone="success" duration={1000} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    const toast = screen.getByRole('status');
+    const close = screen.getByRole('button', { name: /关闭提示/ });
+
+    fireEvent.mouseEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText('悬停与焦点')).toBeInTheDocument();
+
+    fireEvent.focusIn(close);
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.getByText('悬停与焦点')).toBeInTheDocument();
+
+    fireEvent.focusOut(close, { relatedTarget: document.body });
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(screen.getByText('悬停与焦点')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('悬停与焦点')).toBeNull();
+  });
+
   it('throws a clear error outside the provider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => render(<Trigger message="x" />)).toThrow(/ToastProvider/);
