@@ -5,6 +5,7 @@ import {
   formatInteger,
   formatMillis,
   formatPercent,
+  formatRunsHint,
 } from '../src/core/format';
 
 describe('format', () => {
@@ -13,6 +14,14 @@ describe('format', () => {
     expect(formatInteger(0)).toBe('0');
     expect(formatInteger(undefined)).toBe('未上报');
     expect(formatInteger(Number.NaN)).toBe('未上报');
+  });
+
+  it('formats verification run counters without a unit when a side is missing', () => {
+    expect(formatRunsHint(12952, 26557)).toBe('12,952 / 26,557 次');
+    expect(formatRunsHint(0, 17)).toBe('0 / 17 次');
+    expect(formatRunsHint(undefined, 26557)).toBe('未上报');
+    expect(formatRunsHint(12952, null)).toBe('未上报');
+    expect(formatRunsHint(undefined, undefined)).toBe('未上报');
   });
 
   it('compacts large counts with 万 and 亿', () => {

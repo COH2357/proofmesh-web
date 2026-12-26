@@ -1,20 +1,20 @@
 /* Tab 1: 总览与运维 (overview)
  *
  * Reads GET /api/admin/overview: runtime status, verification queue & module builds,
- * outcome stats, system alerts, pending GitHub binding callout, maintenance mode toggle
- * (POST /api/admin/maintenance { enabled }), and hot config reload (POST /api/admin/reload).
+ * outcome stats, system alerts, maintenance mode toggle
+ * (POST /api/admin/maintenance { enabled }), and read-only deployment config status.
  */
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { hasVerifierPool } from '@/api/config';
-import { ApiError, errorMessage } from '@/api/client';
+import { errorMessage } from '@/api/client';
 import { commands } from '@/api/endpoints';
-import type { AdminOverview, CommandResult } from '@/api/types';
+import type { AdminOverview } from '@/api/types';
 import { Badge, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { PassRateValue } from '@/components/PassRateValue';
 import { alertAction, alertLabel, alertSeverity, ALERT_SEVERITY_LABEL, sortAlerts } from '@/core/alerts';
-import { formatCompact, formatDuration, formatInteger, NOT_REPORTED } from '@/core/format';
+import { formatCompact, formatDuration, formatInteger, formatRunsHint, NOT_REPORTED } from '@/core/format';
 import { VerifierCapacityTable } from '@/components/VerifierCapacityTable';
 import { verifierPoolStats } from '@/core/verifierPool';
 import { useSession } from '@/core/session';
@@ -88,9 +88,6 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
   const toast = useToast();
 
   const [maintBusy, setMaintBusy] = useState(false);
-  const [reloadBusy, setReloadBusy] = useState(false);
-  const [reloadResult, setReloadResult] = useState<string>('');
-  const [reloadUnavailable, setReloadUnavailable] = useState(false);
 
   if (!overview && loading) {
     return (
@@ -129,11 +126,7 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
   const verifiedLinesText = formatCompact(outcomes?.verified_lines);
   const maintenanceEnabled = Boolean(overview.maintenance?.enabled);
   const maintenanceUpdatedAt = overview.maintenance?.updated_at;
-  const pendingGithub = overview.github?.requests?.length ?? 0;
-  const reloadSupported =
-    overview.config?.reload_supported === true &&
-    overview.config?.reload_status !== 'unsupported' &&
-    !reloadUnavailable;
+  const reloadStatus = overview.config?.reload_status;
 
   const uptimeSeconds =
     typeof runtime?.uptime_seconds === 'number'
@@ -163,40 +156,6 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
       toast.show(`切换维护模式失败：${errorMessage(err)}`, { tone: 'error' });
     } finally {
       setMaintBusy(false);
-    }
-  };
-
-  const triggerReload = async () => {
-    if (reloadBusy) return;
-    const ok = await confirm({
-      title: '热重载部署配置',
-      body: '将重新加载 Host 的部署配置文件并在当前进行中请求结束后生效，确定立即重载？',
-      confirmLabel: '确认重载',
-    });
-    if (!ok) return;
-    setReloadBusy(true);
-    try {
-      const result: CommandResult = await commands.reloadConfiguration(client);
-      const statusCode = typeof result.reload_status === 'string' ? result.reload_status : 'applied';
-      const label = RELOAD_LABELS[statusCode] ?? statusCode;
-      const countPart = typeof result.reloads === 'number' ? `（累计第 ${result.reloads} 次）` : '';
-      const summary = `配置热重载完成：${label}${countPart}`;
-      setReloadResult(summary);
-      toast.show(summary, { tone: 'success' });
-      onRefresh();
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 501)) {
-        setReloadUnavailable(true);
-        const msg = '当前 Host 不支持配置热重载，请修改环境变量或部署配置后重启服务生效。';
-        setReloadResult(msg);
-        toast.show(msg, { tone: 'error' });
-      } else {
-        const msg = `配置热重载失败：${errorMessage(err)}`;
-        setReloadResult(msg);
-        toast.show(msg, { tone: 'error' });
-      }
-    } finally {
-      setReloadBusy(false);
     }
   };
 
@@ -232,22 +191,6 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
 
   return (
     <div className="admin-panel">
-      {pendingGithub > 0 ? (
-        <div className="admin-callout" data-tone="pit" role="status">
-          <div className="admin-callout-body">
-            <strong>待审批 GitHub 绑定申请（{formatInteger(pendingGithub)} 条）</strong>
-            <span className="hint">有成员提交了旧令牌到 GitHub 账号的绑定请求，请及时核准或拒绝。</span>
-          </div>
-          <button
-            type="button"
-            className="button button-small button-primary"
-            onClick={() => onSelectTab('github')}
-          >
-            前往审批
-          </button>
-        </div>
-      ) : null}
-
       <div className="admin-ops-grid">
         <section className="card" aria-labelledby="admin-maint-heading">
           <div className="card-head">
@@ -279,40 +222,17 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
         <section className="card" aria-labelledby="admin-reload-heading">
           <div className="card-head">
             <h2 id="admin-reload-heading">配置变更与生效</h2>
-            <Badge
-              tone={
-                !reloadSupported
-                  ? 'muted'
-                  : overview.config?.reload_status === 'rejected'
-                    ? 'pit'
-                    : 'skin'
-              }
-            >
-              {!reloadSupported
-                ? RELOAD_LABELS.unsupported
-                : (RELOAD_LABELS[overview.config?.reload_status ?? ''] ?? overview.config?.reload_status ?? '已就绪')}
+            <Badge tone={reloadStatus === 'rejected' ? 'pit' : 'muted'}>
+              {RELOAD_LABELS[reloadStatus ?? ''] ?? RELOAD_LABELS.unsupported}
             </Badge>
           </div>
           <div className="admin-op-row">
             <div className="admin-op-info">
-              <strong>{reloadSupported ? '重新读取部署配置' : '配置变更需重启生效'}</strong>
+              <strong>配置变更需重启生效</strong>
               <span className="hint" role="status" aria-live="polite">
-                {reloadResult ||
-                  (reloadSupported
-                    ? '修改令牌文件或部署参数后可在此触发热重载，无需中断 Host。'
-                    : '当前纯 Rust pm-host 不支持运行期热重载，修改环境变量或部署参数后请通过重启服务生效。')}
+                当前纯 Rust pm-host 不支持运行期热重载，修改环境变量或部署参数后请通过重启服务生效。
               </span>
             </div>
-            {reloadSupported ? (
-              <button
-                type="button"
-                className="button button-small"
-                disabled={reloadBusy}
-                onClick={() => void triggerReload()}
-              >
-                {reloadBusy ? '重载中…' : '热重载配置'}
-              </button>
-            ) : null}
           </div>
         </section>
       </div>
@@ -346,7 +266,7 @@ export function OverviewTab({ overview, loading, error, onRefresh, onSelectTab }
               <dd>
                 <PassRateValue value={runtime?.verify_pass_rate_pct} />
                 <small>
-                  {formatInteger(runtime?.verify_runs_passed)} / {formatInteger(runtime?.verify_runs_total)} 次
+                  {formatRunsHint(runtime?.verify_runs_passed, runtime?.verify_runs_total)}
                 </small>
               </dd>
             </div>

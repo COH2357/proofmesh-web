@@ -6,10 +6,9 @@
  *   /notices/:noticeId      site notice detail (linked from the nav index and the bar)
  *   /workbench              proof workbench directory
  *   /workbench/:taskId      proof workbench task detail
- *   /projects               research project entry (#725 1B)
- *   /projects/:projectId    research project workspace (#725 E2)
- *   /patrol                 result patrol queue (#642 slice 3)
- *   /join, /join/form       onboarding wizard, verifier enrollment & invite redeem
+ *   /projects               research project entry (v4)
+ *   /projects/:projectId    research project workspace (v4)
+ *   /join, /join/form       onboarding wizard & verifier enrollment
  *   /auth/github/account    account page (GitHub OAuth landing, `#welcome`)
  *   /account                same page under a short alias
  *   /account/tokens         personal access tokens section of account page
@@ -40,39 +39,60 @@ import { ConfirmProvider, SiteNoticeBar, ToastProvider } from '@/components/ui';
 import { WelcomeBanner } from '@/features/welcome/WelcomeBanner';
 import { HomePage } from '@/pages/HomePage';
 
+const loadMonitorPage = () => import('@/pages/MonitorPage');
+const loadWorkbenchPage = () => import('@/pages/WorkbenchPage');
+const loadProjectsPage = () => import('@/pages/ProjectsPage');
+const loadProjectWorkbenchPage = () => import('@/pages/ProjectWorkbenchPage');
+const loadNoticePage = () => import('@/pages/NoticePage');
+const loadNoticesPage = () => import('@/pages/NoticesPage');
+const loadJoinPage = () => import('@/pages/JoinPage');
+const loadAccountPage = () => import('@/pages/AccountPage');
+const loadAdminPage = () => import('@/pages/AdminPage');
+
 const WelcomePage = lazy(() =>
   import('@/features/welcome/WelcomePage').then((module) => ({ default: module.WelcomePage })),
 );
 const MonitorPage = lazy(() =>
-  import('@/pages/MonitorPage').then((module) => ({ default: module.MonitorPage })),
+  loadMonitorPage().then((module) => ({ default: module.MonitorPage })),
 );
 const WorkbenchPage = lazy(() =>
-  import('@/pages/WorkbenchPage').then((module) => ({ default: module.WorkbenchPage })),
+  loadWorkbenchPage().then((module) => ({ default: module.WorkbenchPage })),
 );
 const ProjectsPage = lazy(() =>
-  import('@/pages/ProjectsPage').then((module) => ({ default: module.ProjectsPage })),
+  loadProjectsPage().then((module) => ({ default: module.ProjectsPage })),
 );
 const ProjectWorkbenchPage = lazy(() =>
-  import('@/pages/ProjectWorkbenchPage').then((module) => ({ default: module.ProjectWorkbenchPage })),
-);
-const PatrolPage = lazy(() =>
-  import('@/pages/PatrolPage').then((module) => ({ default: module.PatrolPage })),
+  loadProjectWorkbenchPage().then((module) => ({ default: module.ProjectWorkbenchPage })),
 );
 const NoticePage = lazy(() =>
-  import('@/pages/NoticePage').then((module) => ({ default: module.NoticePage })),
+  loadNoticePage().then((module) => ({ default: module.NoticePage })),
 );
 const NoticesPage = lazy(() =>
-  import('@/pages/NoticesPage').then((module) => ({ default: module.NoticesPage })),
+  loadNoticesPage().then((module) => ({ default: module.NoticesPage })),
 );
 const JoinPage = lazy(() =>
-  import('@/pages/JoinPage').then((module) => ({ default: module.JoinPage })),
+  loadJoinPage().then((module) => ({ default: module.JoinPage })),
 );
 const AccountPage = lazy(() =>
-  import('@/pages/AccountPage').then((module) => ({ default: module.AccountPage })),
+  loadAccountPage().then((module) => ({ default: module.AccountPage })),
 );
 const AdminPage = lazy(() =>
-  import('@/pages/AdminPage').then((module) => ({ default: module.AdminPage })),
+  loadAdminPage().then((module) => ({ default: module.AdminPage })),
 );
+
+const ROUTE_PREFETCH: Record<string, () => Promise<unknown>> = {
+  '/monitor': loadMonitorPage,
+  '/workbench': loadWorkbenchPage,
+  '/projects': loadProjectsPage,
+  '/notices': loadNoticesPage,
+  '/join': loadJoinPage,
+  '/admin': loadAdminPage,
+};
+
+function prefetchRoute(to: string): void {
+  const load = ROUTE_PREFETCH[to];
+  if (load) void load().catch(() => undefined);
+}
 
 function PageFallback() {
   useEffect(() => {
@@ -114,7 +134,7 @@ function Layout() {
       <a className="skip-link" href="#content">
         跳到正文
       </a>
-      <SiteHeader />
+      <SiteHeader onPrefetchRoute={prefetchRoute} />
       {githubLogoutFailed && bootstrap.github_username ? (
         <p role="alert" className="notice">未能确认退出登录，请重试。当前账号可能仍处于登录状态。</p>
       ) : null}
@@ -214,7 +234,6 @@ function createAppRouter() {
         <Route path="projects/:projectId" element={<ProjectWorkbenchPage />} />
         <Route path="projects/:projectId/work/:workId" element={<ProjectWorkbenchPage />} />
         <Route path="projects/:projectId/deliveries/:deliveryId" element={<ProjectWorkbenchPage />} />
-          <Route path="patrol" element={<PatrolPage />} />
           <Route path="tasks" element={<Navigate to="/workbench" replace />} />
           <Route path="tasks/:taskId" element={<TaskAliasRedirect />} />
           <Route path="join" element={<JoinPage />} />

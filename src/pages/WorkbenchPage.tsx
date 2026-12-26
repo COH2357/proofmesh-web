@@ -6,27 +6,25 @@
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { hasToolkit, hasVerifierPool } from '@/api/config';
+import { hasVerifierPool } from '@/api/config';
 import { ApiError, errorMessage } from '@/api/client';
 import { commands, mcpToolResult, reads } from '@/api/endpoints';
 import type { ProposalRow, TaskDetail, TaskListItem } from '@/api/types';
-import { CopyButton } from '@/components/CopyButton';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { HealthRecoveryCard } from '@/components/HealthRecoveryCard';
-import { Badge, LeanCode, SubTabs, TabFallback, subTabPanelProps, type SubTab } from '@/components/ui';
+import { MemberAuthGate } from '@/components/MemberAuthGate';
+import { Badge, CopyButton, LeanCode, SubTabs, TabFallback, subTabPanelProps, type SubTab } from '@/components/ui';
 import { formatClock, formatInteger } from '@/core/format';
 import { useQuery } from '@/core/hooks';
-import { useSession } from '@/core/session';
-import { WorkbenchAuthGate } from '@/features/workbench/AuthGate';
+import { useSessionAccess } from '@/core/session';
 import { CreateTaskModal } from '@/features/workbench/CreateTaskModal';
 import { TaskDirectory } from '@/features/workbench/TaskDirectory';
 import {
   canManageTask,
-  isVerifierOnlyRoles,
   taskNodeCounts,
   taskProgress,
   taskStatusMeta,
-  unwrapNotes,
+  unwrapNotesEnvelope,
 } from '@/features/workbench/utils';
 import '@/styles/workbench.css';
 
@@ -35,20 +33,16 @@ type WorkbenchTabId =
   | 'merged'
   | 'notes'
   | 'proposals'
-  | 'explorations'
   | 'verifications'
-  | 'draft'
-  | 'toolkit';
+  | 'draft';
 
 const WORKBENCH_TABS = new Set<WorkbenchTabId>([
   'tree',
   'merged',
   'notes',
   'proposals',
-  'explorations',
   'verifications',
   'draft',
-  'toolkit',
 ]);
 
 function parseWorkbenchTab(raw: string | null): WorkbenchTabId {
@@ -61,10 +55,8 @@ const loadProofTreeTab = () => import('@/features/workbench/ProofTreeTab');
 const loadMergedProofTab = () => import('@/features/workbench/MergedProofTab');
 const loadNotesTab = () => import('@/features/workbench/NotesTab');
 const loadProposalsPolicyTab = () => import('@/features/workbench/ProposalsPolicyTab');
-const loadExplorationsTab = () => import('@/features/workbench/ExplorationsTab');
 const loadVerificationsCreditsTab = () => import('@/features/workbench/VerificationsCreditsTab');
 const loadDraftVerifyTab = () => import('@/features/workbench/DraftVerifyTab');
-const loadToolkitSearchTab = () => import('@/features/workbench/ToolkitSearchTab');
 
 const ProofTreeTab = lazy(() => loadProofTreeTab().then((module) => ({ default: module.ProofTreeTab })));
 const MergedProofTab = lazy(() => loadMergedProofTab().then((module) => ({ default: module.MergedProofTab })));
@@ -72,17 +64,11 @@ const NotesTab = lazy(() => loadNotesTab().then((module) => ({ default: module.N
 const ProposalsPolicyTab = lazy(() =>
   loadProposalsPolicyTab().then((module) => ({ default: module.ProposalsPolicyTab })),
 );
-const ExplorationsTab = lazy(() =>
-  loadExplorationsTab().then((module) => ({ default: module.ExplorationsTab })),
-);
 const VerificationsCreditsTab = lazy(() =>
   loadVerificationsCreditsTab().then((module) => ({ default: module.VerificationsCreditsTab })),
 );
 const DraftVerifyTab = lazy(() =>
   loadDraftVerifyTab().then((module) => ({ default: module.DraftVerifyTab })),
-);
-const ToolkitSearchTab = lazy(() =>
-  loadToolkitSearchTab().then((module) => ({ default: module.ToolkitSearchTab })),
 );
 
 const WORKBENCH_TAB_PREFETCH: Record<WorkbenchTabId, () => Promise<unknown>> = {
@@ -90,10 +76,8 @@ const WORKBENCH_TAB_PREFETCH: Record<WorkbenchTabId, () => Promise<unknown>> = {
   merged: loadMergedProofTab,
   notes: loadNotesTab,
   proposals: loadProposalsPolicyTab,
-  explorations: loadExplorationsTab,
   verifications: loadVerificationsCreditsTab,
   draft: loadDraftVerifyTab,
-  toolkit: loadToolkitSearchTab,
 };
 
 function prefetchWorkbenchTab(tab: WorkbenchTabId): void {
@@ -104,19 +88,14 @@ export function WorkbenchPage() {
   const { taskId } = useParams<{ taskId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedNodeId = searchParams.get('node');
-  const returnTo = searchParams.get('from');
   const navigate = useNavigate();
-  const session = useSession();
+  const session = useSessionAccess();
 
-  // Native route manifests do not expose the legacy exploration endpoints.
-  const showExplorations = session.bootstrap.capabilities === undefined;
   const showVerification = hasVerifierPool(session.bootstrap);
-  const showToolkit = hasToolkit(session.bootstrap);
   const selectedTab = parseWorkbenchTab(searchParams.get('tab'));
-  const verifierOnly = session.connected && isVerifierOnlyRoles(session.roles);
+  const { verifierOnly, canCreateTask } = session;
   const canLoadWorkbench =
     session.bootstrapReady && session.canOpenWorkbench && session.rolesReady && !verifierOnly;
-  const canCreateTask = session.isPlanner || session.isAdmin;
   const canVerifyDraft = showVerification && session.connected && session.rolesReady && !verifierOnly;
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -130,10 +109,7 @@ export function WorkbenchPage() {
       return next;
     }, { replace });
   }, [setSearchParams]);
-  const hiddenTab =
-    (selectedTab === 'explorations' && !showExplorations) ||
-    (selectedTab === 'draft' && !showVerification) ||
-    (selectedTab === 'toolkit' && !showToolkit);
+  const hiddenTab = selectedTab === 'draft' && !showVerification;
   const activeTab = hiddenTab ? 'tree' : selectedTab;
   useEffect(() => {
     document.title = taskId ? `${taskId} · 证明工作台 · ProofMesh` : '证明工作台 · ProofMesh';
@@ -169,15 +145,10 @@ export function WorkbenchPage() {
   const notesQuery = useQuery({
     key: listKey && `wb-notes:${listKey}`,
     enabled: activeTab === 'notes',
-    fetcher: async (signal) => unwrapNotes(await reads.taskNotes(session.client, taskId!, signal)),
-  });
-  const explorationsQuery = useQuery({
-    key: listKey && `wb-explorations:${listKey}`,
-    enabled: activeTab === 'explorations',
-    fetcher: (signal) => reads.taskExplorations(session.client, taskId!, { limit: 50 }, signal),
+    fetcher: async (signal) => unwrapNotesEnvelope(await reads.taskNotes(session.client, taskId!, signal)),
   });
   // Some Hosts omit the pending queue from the task overview.
-  const canListProposals = session.connected && (session.isPlanner || session.roles.includes('prover'));
+  const canListProposals = session.connected && (session.isPlanner || session.isProver);
   const hasNativeProposalsRest = session.bootstrap.capabilities?.includes('planner') ?? false;
   const hasMcpFallback = session.bootstrap.capabilities === undefined || session.bootstrap.capabilities.includes('mcp');
   const proposalsQuery = useQuery({
@@ -195,7 +166,10 @@ export function WorkbenchPage() {
         }
       }
       const reply = await commands.callMcpTool(
-        session.client, 'list_replan_proposals', { task_id: taskId!, status: 'PENDING' }, signal,
+        session.client,
+        'replan_node',
+        { action: 'list', task_id: taskId!, status: 'PENDING' },
+        signal,
       );
       const result = mcpToolResult<{ proposals: ProposalRow[] }>(reply);
       if (!result || typeof result === 'string' || !Array.isArray(result.proposals)) {
@@ -250,22 +224,17 @@ export function WorkbenchPage() {
     taskQuery.refresh();
     tasksQuery.refresh();
     if (activeTab === 'notes') notesQuery.refresh();
-    if (activeTab === 'explorations') explorationsQuery.refresh();
     if (activeTab === 'proposals') proposalsQuery.refresh();
   };
 
   const subTabs: Array<SubTab<WorkbenchTabId>> = [
     { id: 'tree', label: '证明树', count: task?.nodes?.length ?? 0 },
     { id: 'merged', label: '合并证明' },
-    { id: 'notes', label: '笔记与公告', count: notesQuery.data?.length },
+    { id: 'notes', label: '笔记与公告', count: notesQuery.data?.notes.length },
     { id: 'proposals', label: '提案与策略', count: pendingProposals?.length },
+    { id: 'verifications', label: '任务贡献' },
   ];
-  if (showExplorations) {
-    subTabs.push({ id: 'explorations', label: '探索工单', count: explorationsQuery.data?.orders?.length });
-  }
-  subTabs.push({ id: 'verifications', label: showVerification ? '验证与贡献' : '任务贡献' });
   if (showVerification) subTabs.push({ id: 'draft', label: '草稿验证' });
-  if (showToolkit) subTabs.push({ id: 'toolkit', label: '工具库检索' });
 
   /* Wait for bootstrap before showing auth gate to avoid flashing (#66). */
   if (!session.bootstrapReady) {
@@ -285,7 +254,7 @@ export function WorkbenchPage() {
         <div className="page-head">
           <h1>证明工作台</h1>
         </div>
-        <WorkbenchAuthGate />
+        <MemberAuthGate />
       </div>
     );
   }
@@ -296,7 +265,7 @@ export function WorkbenchPage() {
         <div className="page-head">
           <h1>证明工作台</h1>
         </div>
-        {session.healthError ? (
+        {session.healthFailed ? (
           <HealthRecoveryCard />
         ) : (
           <div className="card skeleton-card" aria-busy="true" />
@@ -311,7 +280,7 @@ export function WorkbenchPage() {
         <div className="page-head">
           <h1>证明工作台</h1>
         </div>
-        <WorkbenchAuthGate verifierOnly />
+        <MemberAuthGate verifierOnly />
       </div>
     );
   }
@@ -361,11 +330,6 @@ export function WorkbenchPage() {
             </div>
 
             <div className="cluster">
-              {returnTo?.startsWith('/patrol?') ? (
-                <button type="button" className="button button-small button-quiet" onClick={() => navigate(returnTo)}>
-                  ← 返回巡检队列
-                </button>
-              ) : null}
               <button
                 type="button"
                 className="button button-small button-quiet"
@@ -469,11 +433,7 @@ export function WorkbenchPage() {
                         onMutated={refreshAll}
                       />
                     )}
-                    {activeTab === 'explorations' && (
-                      <ExplorationsTab task={task} query={explorationsQuery} onJumpNode={jumpToNode} onAdopted={refreshAll} />
-                    )}
                     {activeTab === 'verifications' && <VerificationsCreditsTab task={task} onJumpNode={jumpToNode} />}
-                    {activeTab === 'toolkit' && showToolkit && <ToolkitSearchTab task={task} />}
                   </ErrorBoundary>
                 </Suspense>
               </div>

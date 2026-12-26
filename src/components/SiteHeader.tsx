@@ -2,40 +2,28 @@
 
 import { useState, type FormEvent } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { hasPatrol, projectApi } from '@/api/config';
+import { projectApi } from '@/api/config';
 import { paths } from '@/api/endpoints';
 import { SITE } from '@/config/site';
 import { githubBindingState, useSession } from '@/core/session';
 import { useSlidingIndicator } from '@/core/useSlidingIndicator';
-import { WelcomeLink } from '@/features/welcome/WelcomeBanner';
-import { PARITY_LAB_NAV_LABEL, PARITY_LAB_PROJECT_ID } from '@/features/research/parityLab';
-import { useTheme } from '@/core/theme';
-import { GithubMark, MoonIcon, ProofMeshMark, SunIcon } from './icons';
+import { GithubMark, ProofMeshMark } from './icons';
 import { GithubAvatar } from './GithubAvatar';
+import { ThemeToggle } from './ThemeToggle';
+import { WelcomeLink } from './WelcomeLink';
 
-const ROUTE_PREFETCH: Record<string, () => Promise<unknown>> = {
-  '/monitor': () => import('@/pages/MonitorPage'),
-  '/workbench': () => import('@/pages/WorkbenchPage'),
-  '/projects': () => import('@/pages/ProjectsPage'),
-  '/notices': () => import('@/pages/NoticesPage'),
-  '/patrol': () => import('@/pages/PatrolPage'),
-  '/join': () => import('@/pages/JoinPage'),
-  '/admin': () => import('@/pages/AdminPage'),
-};
-
-function prefetchRoute(to: string): void {
-  const load = ROUTE_PREFETCH[to];
-  if (load) void load().catch(() => undefined);
+export interface SiteHeaderProps {
+  onPrefetchRoute?: (to: string) => void;
 }
 
-export function SiteHeader() {
+export function SiteHeader({ onPrefetchRoute }: SiteHeaderProps) {
   const { isAdmin, bootstrap } = useSession();
   const showProjects = projectApi(bootstrap) !== 'disabled';
-  const showPatrol = hasPatrol(bootstrap);
   const location = useLocation();
   const navRef = useSlidingIndicator<HTMLElement>(
-    `${location.pathname}:${isAdmin ? 1 : 0}:${showProjects}:${showPatrol}`,
+    `${location.pathname}:${isAdmin ? 1 : 0}:${showProjects}`,
   );
+  const prefetch = (to: string) => onPrefetchRoute?.(to);
 
   return (
     <header className="site-header">
@@ -48,37 +36,25 @@ export function SiteHeader() {
         <NavLink to="/" end>
           首页
         </NavLink>
-        <NavLink to="/monitor" onPointerEnter={() => prefetchRoute('/monitor')} onFocus={() => prefetchRoute('/monitor')}>
+        <NavLink to="/monitor" onPointerEnter={() => prefetch('/monitor')} onFocus={() => prefetch('/monitor')}>
           监控
         </NavLink>
-        <NavLink to="/workbench" onPointerEnter={() => prefetchRoute('/workbench')} onFocus={() => prefetchRoute('/workbench')}>
+        <NavLink to="/workbench" onPointerEnter={() => prefetch('/workbench')} onFocus={() => prefetch('/workbench')}>
           工作台
         </NavLink>
-        {showProjects && <>
-          <NavLink
-            to={`/projects/${PARITY_LAB_PROJECT_ID}`}
-            onPointerEnter={() => prefetchRoute('/projects')}
-            onFocus={() => prefetchRoute('/projects')}
-          >
-            {PARITY_LAB_NAV_LABEL}
-          </NavLink>
-          <NavLink to="/projects" end onPointerEnter={() => prefetchRoute('/projects')} onFocus={() => prefetchRoute('/projects')}>
+        {showProjects ? (
+          <NavLink to="/projects" onPointerEnter={() => prefetch('/projects')} onFocus={() => prefetch('/projects')}>
             研究项目
           </NavLink>
-        </>}
-        <NavLink to="/notices" onPointerEnter={() => prefetchRoute('/notices')} onFocus={() => prefetchRoute('/notices')}>
+        ) : null}
+        <NavLink to="/notices" onPointerEnter={() => prefetch('/notices')} onFocus={() => prefetch('/notices')}>
           公告
         </NavLink>
-        {showPatrol ? (
-          <NavLink to="/patrol" onPointerEnter={() => prefetchRoute('/patrol')} onFocus={() => prefetchRoute('/patrol')}>
-            巡检
-          </NavLink>
-        ) : null}
-        <NavLink to="/join" onPointerEnter={() => prefetchRoute('/join')} onFocus={() => prefetchRoute('/join')}>
+        <NavLink to="/join" onPointerEnter={() => prefetch('/join')} onFocus={() => prefetch('/join')}>
           接入
         </NavLink>
         {isAdmin ? (
-          <NavLink to="/admin" onPointerEnter={() => prefetchRoute('/admin')} onFocus={() => prefetchRoute('/admin')}>
+          <NavLink to="/admin" onPointerEnter={() => prefetch('/admin')} onFocus={() => prefetch('/admin')}>
             管理
           </NavLink>
         ) : null}
@@ -99,26 +75,6 @@ export function SiteHeader() {
         <ThemeToggle />
       </div>
     </header>
-  );
-}
-
-export function ThemeToggle() {
-  const { theme, toggle } = useTheme();
-  const dark = theme === 'dark';
-  return (
-    <button
-      type="button"
-      className="icon-button theme-toggle"
-      onClick={toggle}
-      aria-pressed={dark}
-      aria-label={dark ? '切换到亮色主题' : '切换到暗色主题'}
-      title={dark ? '切换到亮色主题' : '切换到暗色主题'}
-    >
-      <span className="theme-icons" aria-hidden="true">
-        <SunIcon className="theme-icon theme-icon-sun" />
-        <MoonIcon className="theme-icon theme-icon-moon" />
-      </span>
-    </button>
   );
 }
 

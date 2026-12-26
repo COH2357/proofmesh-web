@@ -6,7 +6,7 @@
 
 import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { hasVerifierPool, POLL_INTERVAL_MS } from '@/api/config';
+import { hasGoldbachAdmin, hasVerifierPool, POLL_INTERVAL_MS } from '@/api/config';
 import { errorMessage } from '@/api/client';
 import { commands, paths, reads } from '@/api/endpoints';
 import type { AdminOverview } from '@/api/types';
@@ -79,7 +79,10 @@ export function AdminPage() {
   } = session;
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = parseTab(searchParams.get('tab'));
+  const requestedTab = parseTab(searchParams.get('tab'));
+  const showGoldbach = hasGoldbachAdmin(bootstrap);
+  const goldbachBlocked = requestedTab === 'goldbach' && !showGoldbach;
+  const activeTab: AdminTabId = goldbachBlocked ? 'overview' : requestedTab;
   const [exitingMaintenance, setExitingMaintenance] = useState(false);
 
   /* Brief grace window while /api/health resolves for a connected session, so
@@ -168,7 +171,6 @@ export function AdminPage() {
   }
 
   const overview = overviewQuery.data;
-  const pendingGithubCount = overview?.github?.requests?.length ?? 0;
   const maintenanceGated = hostMaintenance || isMaintenanceError(overviewQuery.error);
   const maintenanceOn = Boolean(overview?.maintenance?.enabled) || maintenanceGated;
 
@@ -190,11 +192,11 @@ export function AdminPage() {
 
   const tabs: Array<SubTab<AdminTabId>> = [
     { id: 'overview', label: '总览与运维' },
-    { id: 'access', label: '邀请与令牌' },
+    { id: 'access', label: '成员令牌' },
     { id: 'config', label: '公告与设置' },
     { id: 'verifiers', label: '验证节点' },
-    { id: 'github', label: 'GitHub 团队', count: pendingGithubCount > 0 ? pendingGithubCount : undefined },
-    { id: 'goldbach', label: 'Goldbach 同步' },
+    { id: 'github', label: 'GitHub 团队' },
+    ...(showGoldbach ? [{ id: 'goldbach' as const, label: 'Goldbach 同步' }] : []),
     { id: 'attribution', label: '归属更正' },
   ];
 
@@ -234,6 +236,12 @@ export function AdminPage() {
           onPrefetch={prefetchAdminTab}
         />
       </div>
+
+      {goldbachBlocked ? (
+        <p className="field-hint" role="status">
+          当前站点未启用 Goldbach 同步能力组，已返回总览页。
+        </p>
+      ) : null}
 
       {maintenanceGated ? (
         <section className="card admin-callout" role="status" aria-label="维护模式恢复">
@@ -284,11 +292,11 @@ export function AdminPage() {
                 overviewError={overviewQuery.error}
                 onRefreshOverview={overviewQuery.refresh}
               />
+            ) : activeTab === 'goldbach' && showGoldbach ? (
+              <GoldbachTab overview={overview} onRefreshOverview={overviewQuery.refresh} />
             ) : activeTab === 'attribution' ? (
               <AttributionTab key={authEpoch} />
-            ) : (
-              <GoldbachTab overview={overview} onRefreshOverview={overviewQuery.refresh} />
-            )}
+            ) : null}
           </Suspense>
         </ErrorBoundary>
       </div>

@@ -27,6 +27,14 @@ export function formatPercent(value: number | null | undefined): string {
   return isNumber(value) ? `${trim(value, 1)}%` : NOT_REPORTED;
 }
 
+/** "12,952 / 26,557 次" for verification run counters; missing a side drops the unit. */
+export function formatRunsHint(passed: number | null | undefined, total: number | null | undefined): string {
+  const left = formatInteger(passed);
+  const right = formatInteger(total);
+  if (left === NOT_REPORTED || right === NOT_REPORTED) return NOT_REPORTED;
+  return `${left} / ${right} 次`;
+}
+
 /** Seconds → "45 秒" / "12 分" / "6.1 小时" / "3.6 天" (one unit, fits a stat tile). */
 export function formatDuration(seconds: number | null | undefined): string {
   if (!isNumber(seconds)) return NOT_REPORTED;
