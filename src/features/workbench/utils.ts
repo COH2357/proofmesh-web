@@ -13,6 +13,15 @@ import type { SessionValue } from '@/core/session';
 /** Upstream #69: visual indentation caps at level 4 so deep trees stay readable. */
 export const MAX_VISUAL_DEPTH = 4;
 
+/** Never substitute node.version or a holder name for a lease generation. */
+export function releaseEpoch(node: NodeRow | null): number | null {
+  const epoch = node?.lease_epoch;
+  return node?.status === 'LEASED' && node.claimed_by && typeof epoch === 'number'
+    && Number.isInteger(epoch) && epoch > 0 && epoch <= 2147483647 ? epoch : null;
+}
+
+export const MISSING_LEASE_EPOCH = '缺少有效租约代次，无法强制释放。请刷新工作台，或联系管理员升级 Host。';
+
 export interface FlatTreeNode {
   node: NodeRow;
   hasFailures: boolean | null;
