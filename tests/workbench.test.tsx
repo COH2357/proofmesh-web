@@ -567,6 +567,21 @@ describe('WorkbenchPage · task directory & creation', () => {
     expect(screen.getByText('L-task-fail')).toBeInTheDocument();
     expect(screen.queryByText('L-task-010')).not.toBeInTheDocument();
   });
+
+  it('layers the attention filter on top of the count-based status filters', async () => {
+    writeStoredToken('tok-admin');
+    const tasksWithBacklog = [
+      // Pending proposals + a paused node: matches both PENDING_PROPOSALS and attention.
+      { ...SAMPLE_TASKS[0], needs_replan_nodes: 0, pending_replan_proposals: 5, paused_count: 1 },
+      // Pending proposals only: matches PENDING_PROPOSALS but not attention.
+      { ...SAMPLE_TASKS[2], needs_replan_nodes: 0, pending_replan_proposals: 3, paused_count: 0, catalogue_paused: false, dispatch_enabled: true },
+    ];
+    mockHost(authRoutes('admin', { 'GET /api/tasks': { body: tasksWithBacklog } }));
+
+    renderWorkbench('/workbench?status=PENDING_PROPOSALS&attention=1');
+    expect(await screen.findByText('L-deep-tree-069')).toBeInTheDocument();
+    expect(screen.queryByText('L-task-fail')).not.toBeInTheDocument();
+  });
 });
 
 describe('WorkbenchPage · deep proof tree (#69) & node inspector actions', () => {
