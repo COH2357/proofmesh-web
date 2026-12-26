@@ -7,24 +7,13 @@ import { paths } from '@/api/endpoints';
 import { SITE } from '@/config/site';
 import { githubBindingState, useSession } from '@/core/session';
 import { useSlidingIndicator } from '@/core/useSlidingIndicator';
-import { WelcomeLink } from '@/features/welcome/WelcomeBanner';
-import { useTheme } from '@/core/theme';
-import { GithubMark, MoonIcon, ProofMeshMark, SunIcon } from './icons';
+import { GithubMark, ProofMeshMark } from './icons';
 import { GithubAvatar } from './GithubAvatar';
+import { ThemeToggle } from './ThemeToggle';
+import { WelcomeLink } from './WelcomeLink';
 
-const ROUTE_PREFETCH: Record<string, () => Promise<unknown>> = {
-  '/monitor': () => import('@/pages/MonitorPage'),
-  '/workbench': () => import('@/pages/WorkbenchPage'),
-  '/projects': () => import('@/pages/ProjectsPage'),
-  '/notices': () => import('@/pages/NoticesPage'),
-  '/patrol': () => import('@/pages/PatrolPage'),
-  '/join': () => import('@/pages/JoinPage'),
-  '/admin': () => import('@/pages/AdminPage'),
-};
-
-function prefetchRoute(to: string): void {
-  const load = ROUTE_PREFETCH[to];
-  if (load) void load().catch(() => undefined);
+export interface SiteHeaderProps {
+  onPrefetchRoute?: (to: string) => void;
 }
 
 export function BellIcon() {
@@ -47,7 +36,7 @@ export function BellIcon() {
   );
 }
 
-export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
+export function SiteHeader({ noticeCount = 0, onPrefetchRoute }: SiteHeaderProps & { noticeCount?: number }) {
   const { isAdmin, bootstrap } = useSession();
   const showProjects = projectApi(bootstrap) !== 'disabled';
   const location = useLocation();
@@ -56,7 +45,7 @@ export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
     exact
       ? location.pathname === base
       : location.pathname === base || location.pathname.startsWith(`${base}/`);
-  const monitorSection = matches('/monitor') || matches('/patrol');
+  const prefetch = (to: string) => onPrefetchRoute?.(to);
 
   return (
     <header className="site-header">
@@ -68,8 +57,8 @@ export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
         <Link
           className="icon-button notice-link"
           to="/notices"
-          onPointerEnter={() => prefetchRoute('/notices')}
-          onFocus={() => prefetchRoute('/notices')}
+          onPointerEnter={() => prefetch('/notices')}
+          onFocus={() => prefetch('/notices')}
           aria-label={noticeCount > 0 ? `公告，${noticeCount} 条未读` : '公告'}
           aria-current={location.pathname.startsWith('/notices') ? 'page' : undefined}
           title="站点公告"
@@ -102,17 +91,17 @@ export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
         </Link>
         <Link
           to="/monitor"
-          aria-current={monitorSection ? 'page' : undefined}
-          onPointerEnter={() => prefetchRoute('/monitor')}
-          onFocus={() => prefetchRoute('/monitor')}
+          aria-current={matches('/monitor') ? 'page' : undefined}
+          onPointerEnter={() => prefetch('/monitor')}
+          onFocus={() => prefetch('/monitor')}
         >
           监控
         </Link>
         <Link
           to="/workbench"
           aria-current={matches('/workbench') ? 'page' : undefined}
-          onPointerEnter={() => prefetchRoute('/workbench')}
-          onFocus={() => prefetchRoute('/workbench')}
+          onPointerEnter={() => prefetch('/workbench')}
+          onFocus={() => prefetch('/workbench')}
         >
           工作台
         </Link>
@@ -120,17 +109,25 @@ export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
           <Link
             to="/projects"
             aria-current={matches('/projects') ? 'page' : undefined}
-            onPointerEnter={() => prefetchRoute('/projects')}
-            onFocus={() => prefetchRoute('/projects')}
+            onPointerEnter={() => prefetch('/projects')}
+            onFocus={() => prefetch('/projects')}
           >
             研究项目
           </Link>
         ) : null}
         <Link
+          to="/notices"
+          aria-current={matches('/notices') ? 'page' : undefined}
+          onPointerEnter={() => prefetch('/notices')}
+          onFocus={() => prefetch('/notices')}
+        >
+          公告
+        </Link>
+        <Link
           to="/join"
           aria-current={matches('/join') ? 'page' : undefined}
-          onPointerEnter={() => prefetchRoute('/join')}
-          onFocus={() => prefetchRoute('/join')}
+          onPointerEnter={() => prefetch('/join')}
+          onFocus={() => prefetch('/join')}
         >
           接入
         </Link>
@@ -138,34 +135,14 @@ export function SiteHeader({ noticeCount = 0 }: { noticeCount?: number }) {
           <Link
             to="/admin"
             aria-current={matches('/admin') ? 'page' : undefined}
-            onPointerEnter={() => prefetchRoute('/admin')}
-            onFocus={() => prefetchRoute('/admin')}
+            onPointerEnter={() => prefetch('/admin')}
+            onFocus={() => prefetch('/admin')}
           >
             管理
           </Link>
         ) : null}
       </nav>
     </header>
-  );
-}
-
-export function ThemeToggle() {
-  const { theme, toggle } = useTheme();
-  const dark = theme === 'dark';
-  return (
-    <button
-      type="button"
-      className="icon-button theme-toggle"
-      onClick={toggle}
-      aria-pressed={dark}
-      aria-label={dark ? '切换到亮色主题' : '切换到暗色主题'}
-      title={dark ? '切换到亮色主题' : '切换到暗色主题'}
-    >
-      <span className="theme-icons" aria-hidden="true">
-        <SunIcon className="theme-icon theme-icon-sun" />
-        <MoonIcon className="theme-icon theme-icon-moon" />
-      </span>
-    </button>
   );
 }
 

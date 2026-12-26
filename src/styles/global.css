@@ -3385,3 +3385,13 @@ main:focus {
     display: none;
   }
 }
+
+/* Secondary mono sub-line inside data table cells (shared across monitor and admin). */
+.cell-sub,
+.admin-cell-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--subtle);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}

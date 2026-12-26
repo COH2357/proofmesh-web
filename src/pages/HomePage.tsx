@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
 import { SITE } from '@/config/site';
 import { useSession } from '@/core/session';
 import { useSlidingIndicator } from '@/core/useSlidingIndicator';
-import { CopyButton } from '@/components/CopyButton';
+import { CopyButton } from '@/components/ui';
 import { InstallCommand } from '@/components/InstallCommand';
 import { CommunityQr } from '@/features/join/CommunityQr';
 import { ArrowIcon, ProofMeshMark } from '@/components/icons';

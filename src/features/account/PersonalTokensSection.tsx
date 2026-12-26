@@ -9,8 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { ApiError, errorMessage } from '@/api/client';
 import { commands, reads } from '@/api/endpoints';
 import type { CreateMemberPatBody, CreatedMemberPat, MemberPatRecord } from '@/api/types';
-import { CopyButton } from '@/components/CopyButton';
-import { Badge, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
+import { Badge, CopyButton, DataTable, useConfirm, useToast, type DataColumn } from '@/components/ui';
 import { formatInteger } from '@/core/format';
 import { useQuery } from '@/core/hooks';
 import { useSession } from '@/core/session';

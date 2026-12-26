@@ -13,11 +13,11 @@ import { ApiError, errorMessage } from '@/api/client';
 import { projectApi } from '@/api/config';
 import { paths } from '@/api/endpoints';
 import { HealthRecoveryCard } from '@/components/HealthRecoveryCard';
+import { MemberAuthGate } from '@/components/MemberAuthGate';
 import { Badge, type BadgeTone } from '@/components/ui';
 import { useQuery } from '@/core/hooks';
+import { isVerifierOnlyRoles } from '@/core/roles';
 import { githubBindingState, useSession, type SessionValue } from '@/core/session';
-import { WorkbenchAuthGate } from '@/features/workbench/AuthGate';
-import { isVerifierOnlyRoles } from '@/features/workbench/utils';
 import { describeResearchProjectError } from './catalog';
 import { CreateProjectModal } from './CreateProjectModal';
 import { ParityLabLauncher, ParityLabOverviewBanner } from './ParityLabLauncher';
@@ -245,7 +245,9 @@ function ProjectListDirectory() {
           open={createOpen}
           onClose={() => setCreateOpen(false)}
           onCreated={(created) => {
-            if (query.error || after || next) {
+            // A catalogue read started before creation can still return the old list.
+            // Refresh it instead of patching a partial page that the response would replace.
+            if (query.loading || !query.data || query.error || after || next) {
               if (after) setHistory([]);
               else query.refresh();
             } else {
@@ -495,7 +497,7 @@ export function MemberProjects() {
     return (
       <div className="section">
         <h1>研究项目</h1>
-        <WorkbenchAuthGate verifierOnly />
+        <MemberAuthGate verifierOnly surfaceLabel="研究项目" />
       </div>
     );
   }

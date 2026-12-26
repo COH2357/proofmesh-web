@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 describe('Parity-Lab 1218 workbench (#162)', () => {
-  it('opens /projects/parity-lab-1218 from the research project area and shows read-only notice when uninitialized', async () => {
+  it('opens /projects/parity-lab-1218 directly (header is bench-agnostic per DEC-34 A) and shows read-only notice when uninitialized', async () => {
     window.__PROOFMESH_CONFIG__ = { bootstrap: anonymousBootstrap };
     mockHost({
       '/api/site-notices': { body: { notices: [] } },
@@ -54,13 +54,9 @@ describe('Parity-Lab 1218 workbench (#162)', () => {
       },
     });
 
-    renderAt('/projects');
+    renderAt(`/projects/${PARITY_LAB_PROJECT_ID}`);
     const nav = screen.getByRole('navigation', { name: '主导航' });
     expect(within(nav).queryByRole('link', { name: 'Parity-Lab 1218' })).not.toBeInTheDocument();
-    const parityLink = await within(screen.getByRole('main')).findByRole('link', { name: PARITY_LAB_TITLE });
-    expect(parityLink).toHaveAttribute('href', `/projects/${PARITY_LAB_PROJECT_ID}`);
-
-    fireEvent.click(parityLink);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Parity-Lab 1218' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: PARITY_LAB_TITLE })).toBeInTheDocument();
